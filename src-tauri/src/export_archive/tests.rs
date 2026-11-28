@@ -82,16 +82,27 @@ fn customers() -> Vec<u8> {
     titled(
         "Customer Contact List",
         "",
-        vec![vec![t("Customer"), t("Phone Numbers"), t("Email"), t("Full Name"), t("Billing Address")], vec![t("Maple Street Cafe"), t("555-0142"), t("orders@maplestreet.example"), t("Dana Whitfield"), t("12 Maple Street")]],
+        vec![
+            vec![t("Customer"), t("Phone Numbers"), t("Email"), t("Full Name"), t("Billing Address")],
+            vec![t("Maple Street Cafe"), t("555-0142"), t("orders@maplestreet.example"), t("Dana Whitfield"), t("12 Maple Street")],
+        ],
     )
 }
 
 fn suppliers() -> Vec<u8> {
-    titled("Supplier Contact List", "", vec![vec![t("Supplier"), t("Phone Numbers"), t("Email")], vec![t("Riverbend Clay Supply"), t("555-0177"), t("sales@riverbend.example")]])
+    titled(
+        "Supplier Contact List",
+        "",
+        vec![vec![t("Supplier"), t("Phone Numbers"), t("Email")], vec![t("Riverbend Clay Supply"), t("555-0177"), t("sales@riverbend.example")]],
+    )
 }
 
 fn profit_and_loss() -> Vec<u8> {
-    titled("Profit and Loss", "January 2025", vec![vec![None, t("Total")], vec![t("Income"), None], vec![t("Sales"), n("650")], vec![t("Total Income"), n("650")]])
+    titled(
+        "Profit and Loss",
+        "January 2025",
+        vec![vec![None, t("Total")], vec![t("Income"), None], vec![t("Sales"), n("650")], vec![t("Total Income"), n("650")]],
+    )
 }
 
 fn employees() -> Vec<u8> {
@@ -133,11 +144,13 @@ fn whole_archive(checking: &'static str) -> Vec<u8> {
 }
 
 async fn balance(pool: &sqlx::SqlitePool, name: &str) -> i64 {
-    sqlx::query_scalar("SELECT COALESCE(SUM(l.debit_cents - l.credit_cents), 0) FROM v_posted_lines l JOIN chart_of_accounts a ON a.id = l.account_id WHERE a.name = ?1")
-        .bind(name)
-        .fetch_one(pool)
-        .await
-        .unwrap()
+    sqlx::query_scalar(
+        "SELECT COALESCE(SUM(l.debit_cents - l.credit_cents), 0) FROM v_posted_lines l JOIN chart_of_accounts a ON a.id = l.account_id WHERE a.name = ?1",
+    )
+    .bind(name)
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 #[test]
@@ -203,12 +216,19 @@ fn a_balance_sheet_gives_account_types_paths_and_balances() {
     // side: a card in credit (negative on the sheet) is a debit balance, equity a credit balance.
     let read = crate::report_import::read_files(&[("sheet.csv".into(), listing(&accounts).unwrap())]).unwrap();
     let stored = |name: &str| read.ledger.accounts.iter().find(|a| a.full_name == name).and_then(|a| a.stored_balance_cents);
-    assert_eq!((stored("Checking"), stored("Studio Card"), stored("Owner's Equity"), stored("Retained Earnings")), (Some(-522_000), Some(-4_510), Some(900_000), None));
+    assert_eq!(
+        (stored("Checking"), stored("Studio Card"), stored("Owner's Equity"), stored("Retained Earnings")),
+        (Some(-522_000), Some(-4_510), Some(900_000), None)
+    );
 
     // A sheet whose sections aren't recognised gives no accounts.
     let mut other_words = rows.clone();
     for row in &mut other_words {
-        row[0] = row[0].replace("Bank Accounts", "Cash at bank").replace("Fixed Assets", "Tangible assets").replace("Credit Cards", "Creditors").replace("Equity", "Capital");
+        row[0] = row[0]
+            .replace("Bank Accounts", "Cash at bank")
+            .replace("Fixed Assets", "Tangible assets")
+            .replace("Credit Cards", "Creditors")
+            .replace("Equity", "Capital");
     }
     assert_eq!(balance_sheet_accounts(&other_words).unwrap(), Vec::new());
 
@@ -285,9 +305,16 @@ async fn the_archive_imports_documents_with_their_payments_and_matches_its_balan
     .await
     .unwrap();
     assert_eq!(bills, vec![(Some("RC-77".into()), "PAID".into(), 18_050)]);
-    let contact: (String, Option<String>) = sqlx::query_as("SELECT name, email FROM customers WHERE name = 'Maple Street Cafe'").fetch_one(&pool).await.unwrap();
+    let contact: (String, Option<String>) =
+        sqlx::query_as("SELECT name, email FROM customers WHERE name = 'Maple Street Cafe'").fetch_one(&pool).await.unwrap();
     assert_eq!(contact.1.as_deref(), Some("orders@maplestreet.example"));
-    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM vendors WHERE name = 'Riverbend Clay Supply' AND email = 'sales@riverbend.example'").fetch_one(&pool).await.unwrap(), 1);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM vendors WHERE name = 'Riverbend Clay Supply' AND email = 'sales@riverbend.example'")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        1
+    );
 
     // The books now hold the Balance sheet's balances.
     assert_eq!(balance(&pool, "Checking").await, 521_950);

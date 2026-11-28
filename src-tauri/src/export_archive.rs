@@ -212,7 +212,10 @@ pub fn unpack(archive_name: &str, bytes: &[u8]) -> Result<Unpacked, String> {
                     Some(accounts) if out.balance_sheet.is_none() => {
                         let checked = accounts.iter().filter(|a| a.balance_cents.is_some()).count();
                         let listing_name = format!("{name} (account types and balances).csv");
-                        out.notes.push(format!("{name}: Balance sheet, used for {} account types and {checked} balances to check the import against", accounts.len()));
+                        out.notes.push(format!(
+                            "{name}: Balance sheet, used for {} account types and {checked} balances to check the import against",
+                            accounts.len()
+                        ));
                         out.files.push((listing_name.clone(), listing(&accounts)?));
                         out.balance_sheet = Some(listing_name);
                     }
