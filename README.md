@@ -697,7 +697,9 @@ error messages, sync windows, duplicate-free re-syncs, and reconnecting on anoth
   lines are grouped by date, type and number until they balance. A General Ledger's lines are
   paired back into transactions through its Split column; lines that can't be paired are listed,
   not posted. Item quantities and sales tax codes on transaction lines are not read; a Class
-  column, when the report has one, is kept.
+  column, when the report has one, is kept. QuickBooks Online's Export data archive holds the same
+  reports, so the same limits apply; its Balance sheet is used to check balances, except Retained
+  Earnings and Net Income, which that report works out.
 - **Export from an installed QuickBooks** is a Preview: it has not been tried against a running
   QuickBooks on either platform. On a Mac it needs the Journal report open in front, and older
   QuickBooks for Mac versions may lack the AppleScript commands; on Windows it needs Intuit's free
