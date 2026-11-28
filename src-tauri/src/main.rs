@@ -141,6 +141,7 @@ mod temp_files;
 #[cfg(test)]
 mod test_companies;
 mod text_import;
+mod tie_out;
 mod timesheet;
 mod txf;
 mod users;

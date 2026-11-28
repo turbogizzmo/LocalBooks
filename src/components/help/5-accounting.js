@@ -20,7 +20,7 @@ export const screens = {
     guide: 'journal-entries-and-voids',
   },
   'accounting/clean-up': {
-    help: 'Client Data Review tools in one place: apply credits left on credit memos and vendor credits, clear payments stuck in Undeposited Funds, write off old invoices, review list changes, and compare the Balance Sheet with the inventory valuation. Every fix shows its totals and asks first.',
+    help: 'Client Data Review tools in one place: apply credits left on credit memos and vendor credits, clear payments stuck in Undeposited Funds, write off old invoices, review list changes, compare the Balance Sheet with the inventory valuation, and check that Accounts Receivable, Accounts Payable and inventory agree with their reports. Every fix shows its totals and asks first.',
     guide: 'cleaning-up-books',
   },
   'accounting/journal': {
@@ -120,8 +120,8 @@ export const topics = [
   {
     id: 'clean-up-books', area: 'accounting', views: ['accounting/clean-up', 'banking/transfers', 'sales/credits', 'expenses/credits', 'accounting/audit'],
     title: 'Clean up the books before closing a year',
-    body: 'Accounting › Clean Up Books has five tools. Unapplied credits applies credit left on credit memos and vendor credits to open invoices and bills, oldest first. Undeposited Funds matches a payment stuck there to the deposit that already banked it, which removes the income counted twice. Write off invoices credits old balances to a bad debt or discount account. List changes shows accounts, items, customers and vendors added, renamed, edited or made inactive in a date range. Inventory compares the inventory asset accounts with the Inventory Valuation and lists the transactions that cause any difference.',
-    keywords: 'client data review cleanup clean up unapplied credits undeposited funds double deposit write off bad debt list changes inventory valuation balance sheet accountant year end',
+    body: 'Accounting › Clean Up Books has six tools. Unapplied credits applies credit left on credit memos and vendor credits to open invoices and bills, oldest first. Undeposited Funds matches a payment stuck there to the deposit that already banked it, which removes the income counted twice. Write off invoices credits old balances to a bad debt or discount account. List changes shows accounts, items, customers and vendors added, renamed, edited or made inactive in a date range. Inventory compares the inventory asset accounts with the Inventory Valuation and lists the transactions that cause any difference. Subledgers vs. ledger is a read-only check: it sets Accounts Receivable beside the A/R Aging total, Accounts Payable beside the A/P Aging total and the inventory accounts beside the Inventory Valuation total as of a date, and lists the transactions behind any difference, usually a journal entry made straight to one of those accounts.',
+    keywords: 'tie out subledger control account aging agree difference client data review cleanup clean up unapplied credits undeposited funds double deposit write off bad debt list changes inventory valuation balance sheet accountant year end',
     go: { label: 'Go to Clean Up Books', view: 'accounting/clean-up' },
     guide: 'cleaning-up-books',
   },

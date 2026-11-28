@@ -6,6 +6,12 @@ becomes its release notes on GitHub and in the app's update window (see
 
 ## [Unreleased]
 
+- **Check that receivables, payables and inventory agree with the Balance Sheet.** Accounting ›
+  Clean Up Books has a new tool, **Subledgers vs. ledger**. For a date you choose, it shows
+  Accounts Receivable beside the A/R Aging total, Accounts Payable beside the A/P Aging total, and
+  the inventory accounts beside the Inventory Valuation total. When a pair differs, it lists the
+  transactions behind the difference, usually a journal entry made straight to one of those
+  accounts. The check only reads your books; it changes nothing.
 - **Daily backups now cover every company.** The automatic backup used to run only when Tillhouse
   started, so a company you opened afterwards, or one that asks for a password, was never backed
   up automatically. It now also runs when a company opens and when you sign in. Each company is
