@@ -651,16 +651,17 @@ error messages, sync windows, duplicate-free re-syncs, and reconnecting on anoth
 - **United States only.** Sales tax is US-style (a rate and agency per document, added on top), with
   no VAT or GST. 1099-NEC/1096, W-9s, the tax calendar, tax-line mapping and TXF export cover US
   federal filings only. ACH files are NACHA with US routing numbers, and checks print in US layouts.
-  Dates show as MM/DD/YYYY and amounts as 1,234.56, with no other formats, and the screens are in
-  English. A non-US business can keep plain double-entry books in another home currency, but none of
+  Dates show month first (10/13/2026, or 10/13/26) and amounts as 1,234.56, with no day-first or
+  other formats, and the screens are in English. A non-US business can keep plain double-entry books in another home currency, but none of
   its tax rules are built in. See [Made for US businesses](docs/guide/getting-started.md#made-for-us-businesses).
 - **No payroll processing.** Employees exist for time tracking only: Tillhouse doesn't calculate
   paychecks, withholding or payroll taxes. Paychecks and payroll liability payments already in a
   QuickBooks Desktop company file come in with it, and a payroll service's journal export can be
   posted (see [Payroll from a payroll service](docs/guide/desktop-migration.md#payroll-from-a-payroll-service)).
 - **Job costing** doesn't cost time: time activities have a billing rate but no cost rate. Estimates
-  have no cost column, so estimates vs. actuals compare revenue, and an estimate becomes a single
-  invoice (no partial progress invoices).
+  have no cost column, so estimates vs. actuals compare revenue. An estimate becomes a single
+  invoice; to bill it in parts, turn it into a sales order and invoice the order in parts. There
+  is no invoicing an estimate by percentage yet (gap C3).
 - **Mileage billing** makes a new invoice for the trips you choose; trips can't be added to an
   invoice you're already writing. Mileage rates aren't built in: enter the official rate yourself.
 - **Sales tax** is one rate per invoice or receipt. A combined rate adds up several agencies'
@@ -673,14 +674,15 @@ error messages, sync windows, duplicate-free re-syncs, and reconnecting on anoth
   (Settings › Users & Passwords), but only one person can have it open at a time, including on
   shared folders.
 - Whether the `.localbooks` file type is registered on Linux depends on the desktop environment.
-- **Tax calendar** covers federal due dates for Schedule C, 1065, 1120-S and 1120 only. Weekends roll to
+- **Tax calendar** covers federal due dates for Schedule C, 1065, 1120-S, 1120 and 990 only. Weekends roll to
   Monday; holidays, extensions, disaster relief and state deadlines are not applied. Confirm dates
   with the IRS or your tax advisor.
 - **Company-file imports can miss what the file doesn't decode.** Tillhouse reads `.qbw` company
   files, `.qbb` backups and `.qbm` portable files directly, with the full ledger from newer files.
   Amounts it can't decode, or that aren't whole cents, are counted and listed, not guessed, and
   step 2 of the import lists any account whose balance differs from the one the file stored.
-  Item quantities on hand don't come in yet (gap R3c). Review imported totals against the original
+  Item quantities on hand come in with a full import, and step 2 lists any item whose quantity or
+  value differs from the file, with the reason. Review imported totals against the original
   program's reports.
 - **IIF and QIF imports.** IIF files don't link payments to invoices, so payments apply to the
   oldest open invoices, as QuickBooks does. QIF investment accounts are skipped. A file with lists
@@ -691,16 +693,19 @@ error messages, sync windows, duplicate-free re-syncs, and reconnecting on anoth
   apply to the oldest open invoices. QuickBooks Online's Journal has no transaction number, so its
   lines are grouped by date, type and number until they balance. A General Ledger's lines are
   paired back into transactions through its Split column; lines that can't be paired are listed,
-  not posted. Item quantities, classes and sales tax codes on transaction lines are not read.
+  not posted. Item quantities and sales tax codes on transaction lines are not read; a Class
+  column, when the report has one, is kept.
 - **Export from an installed QuickBooks** is a Preview: it has not been tried against a running
   QuickBooks on either platform. On a Mac it needs the Journal report open in front, and older
   QuickBooks for Mac versions may lack the AppleScript commands; on Windows it needs Intuit's free
-  QuickBooks SDK. Classes are counted, not imported, and the limits of report imports apply.
+  QuickBooks SDK. On Windows the class list and each line's class come in; on a Mac only the
+  class list does, because its Journal window has no Class column. The limits of report imports
+  apply.
 - **GnuCash imports.** Stock and mutual fund accounts are skipped. Amounts that aren't whole cents,
   and foreign-currency transactions with no home-currency amount, are listed for manual entry
   rather than rounded or converted. Scheduled transactions, budgets and prices aren't imported.
-- **Inventory** uses moving average cost (no FIFO/LIFO). Stock is bought on bills (not on expenses or
-  checks) and can't be sold on foreign-currency invoices. Selling below zero is allowed: those units
+- **Inventory** uses moving average cost (no FIFO/LIFO). Stock is bought on bills and item receipts
+  (not on expenses or checks) and can't be sold on foreign-currency invoices. Selling below zero is allowed: those units
   are costed at the last purchase cost and trued up to actual cost when the stock is bought.
 - Currency amounts use two decimal places (zero-decimal currencies such as JPY display with `.00`).
 
