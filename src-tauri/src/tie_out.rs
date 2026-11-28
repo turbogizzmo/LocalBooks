@@ -231,14 +231,11 @@ async fn party_section(pool: &SqlitePool, party: &Party, as_of: NaiveDate) -> Re
     .fetch_all(pool)
     .await
     .map_err(db_err)?;
-    let documents: Vec<(i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT entry_id, SUM(cents) FROM ({}) GROUP BY entry_id",
-        party.documents
-    )))
-    .bind(as_of)
-    .fetch_all(pool)
-    .await
-    .map_err(db_err)?;
+    let documents: Vec<(i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT entry_id, SUM(cents) FROM ({}) GROUP BY entry_id", party.documents)))
+        .bind(as_of)
+        .fetch_all(pool)
+        .await
+        .map_err(db_err)?;
 
     // entry → (ledger, subledger)
     let mut pairs: BTreeMap<i64, (i64, i64)> = BTreeMap::new();

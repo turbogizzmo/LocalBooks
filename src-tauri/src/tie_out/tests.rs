@@ -20,7 +20,13 @@ fn section<'a>(result: &'a TieOut, kind: &str) -> &'a TieOutSection {
 }
 
 async fn journal(pool: &SqlitePool, date: &str, memo: &str, debit: i64, credit: i64, cents: i64) -> i64 {
-    let entry = JournalEntry { id: None, date: d(date), description: memo.into(), lines: vec![JournalLine::debit(debit, cents), JournalLine::credit(credit, cents)], currency: None };
+    let entry = JournalEntry {
+        id: None,
+        date: d(date),
+        description: memo.into(),
+        lines: vec![JournalLine::debit(debit, cents), JournalLine::credit(credit, cents)],
+        currency: None,
+    };
     crate::ledger::post_journal_entry(pool, entry).await.unwrap()
 }
 
@@ -72,8 +78,10 @@ async fn everyday_documents(pool: &SqlitePool) {
     }))
     .unwrap();
     let bill = crate::expenses::post_vendor_bill(pool, bill).await.unwrap().id;
-    let bill_payment: crate::expenses::BillPaymentInput =
-        serde_json::from_value(serde_json::json!({ "billId": bill, "paymentAccountId": checking, "paymentDate": "2026-02-15", "amountCents": 4_000, "reference": "2001" })).unwrap();
+    let bill_payment: crate::expenses::BillPaymentInput = serde_json::from_value(
+        serde_json::json!({ "billId": bill, "paymentAccountId": checking, "paymentDate": "2026-02-15", "amountCents": 4_000, "reference": "2001" }),
+    )
+    .unwrap();
     crate::expenses::pay_vendor_bill(pool, bill_payment).await.unwrap();
     crate::credits::create_vendor_credit(
         pool,
@@ -83,7 +91,13 @@ async fn everyday_documents(pool: &SqlitePool) {
             reference: Some("RMA 7".into()),
             credit_date: d("2026-02-10"),
             memo: None,
-            lines: vec![crate::credits::VendorCreditLineInput { account_id: expense, amount_cents: Cents(2_500), memo: None, class_id: None, customer_id: None }],
+            lines: vec![crate::credits::VendorCreditLineInput {
+                account_id: expense,
+                amount_cents: Cents(2_500),
+                memo: None,
+                class_id: None,
+                customer_id: None,
+            }],
         },
     )
     .await
@@ -172,10 +186,19 @@ async fn an_inventory_difference_is_listed_with_its_account() {
         .await
         .unwrap();
     let item =
-        crate::inventory::track_product(&pool, &crate::inventory::TrackInput { product_id: widget, sku: None, asset_account_id: None, cogs_account_id: None }).await.unwrap();
+        crate::inventory::track_product(&pool, &crate::inventory::TrackInput { product_id: widget, sku: None, asset_account_id: None, cogs_account_id: None })
+            .await
+            .unwrap();
     crate::inventory::adjust(
         &pool,
-        &crate::inventory::AdjustInput { item_id: item.id, date: d("2026-01-10"), qty_change_e4: 100_000, total_cost_cents: Some(5_000), offset_account_id: obe, memo: None },
+        &crate::inventory::AdjustInput {
+            item_id: item.id,
+            date: d("2026-01-10"),
+            qty_change_e4: 100_000,
+            total_cost_cents: Some(5_000),
+            offset_account_id: obe,
+            memo: None,
+        },
     )
     .await
     .unwrap();
@@ -214,7 +237,10 @@ async fn the_seeded_test_companies_leave_nothing_unexplained() {
                 assert_eq!(s.unexplained_cents, 0, "{name} {as_of} {}: {s:?}", s.kind);
                 assert_eq!(s.differences.iter().map(|x| x.difference_cents).sum::<i64>(), s.difference_cents, "{name} {as_of} {}", s.kind);
             }
-            eprintln!("{name} {as_of}: {:?}", result.sections.iter().map(|s| (s.kind, s.ledger_cents, s.subledger_cents, s.differences.len())).collect::<Vec<_>>());
+            eprintln!(
+                "{name} {as_of}: {:?}",
+                result.sections.iter().map(|s| (s.kind, s.ledger_cents, s.subledger_cents, s.differences.len())).collect::<Vec<_>>()
+            );
         }
         crate::db::close_pool(&pool).await;
     }
