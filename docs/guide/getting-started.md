@@ -12,7 +12,7 @@ double-entry books, but these parts follow US rules and formats only:
   on top of the price. There is no VAT or GST: no tax-inclusive prices, no input tax credits and no
   VAT or GST return.
 - **1099s and W-9s** are the IRS forms (1099-NEC and 1096). The **tax calendar**, tax-line mapping
-  and **TXF export** cover US federal returns only (Schedule C, 1065, 1120-S, 1120).
+  and **TXF export** cover US federal returns only (Schedule C, 1065, 1120-S, 1120, 990).
 - **Payroll:** Tillhouse calculates no pay or withholding in any country. Payroll import posts the
   journal your payroll service exports.
 - **Bank and payment files:** ACH payment files use the US NACHA format and nine-digit US routing
