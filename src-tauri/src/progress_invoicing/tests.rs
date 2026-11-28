@@ -241,3 +241,68 @@ async fn whole_conversion_and_progress_do_not_mix() {
     .unwrap();
     assert!(create_progress_invoice(&pool, discounted.id, &percent(8, 100_000)).await.unwrap_err().starts_with("EST_PROGRESS_DISCOUNT"));
 }
+
+/// A share that doesn't divide evenly never strands a sliver too small to bill.
+#[tokio::test]
+async fn thirds_of_a_line_finish_the_estimate() {
+    let pool = test_pool().await;
+    let services = account_id(&pool, "4100").await;
+    let line = |description: &str, rate: i64| SalesLineInput {
+        product_service_id: None,
+        description: description.into(),
+        quantity_e4: 10_000,
+        rate_cents: Cents(rate),
+        income_account_id: services,
+        class_id: None,
+        is_taxable: false,
+        service_date: None,
+    };
+    let id = create_estimate(
+        &pool,
+        EstimateInput {
+            estimate_number: None,
+            customer_name: "Initech".into(),
+            estimate_date: d(1),
+            expiration_date: None,
+            memo: None,
+            lines: vec![line("Survey", 2_000), line("Build", 900_000)],
+            tax_rate_id: None,
+            discount_cents: Cents::ZERO,
+            details: Default::default(),
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    // 33.3333% three times: 0.3333 + 0.3333, then the last takes 0.3334 (the 0.0001 with it).
+    for day in [3, 4, 5] {
+        create_progress_invoice(&pool, id, &percent(day, 333_333)).await.unwrap();
+    }
+    // The 20.00 line is finished: its last part took the 0.0001 that would bill nothing alone.
+    // The 9,000.00 line has 0.0001 left, worth 0.90, which is real money and stays to invoice.
+    let nearly = progress(&pool, id).await.unwrap();
+    assert_eq!(nearly.lines.iter().map(|l| (l.remaining_qty_e4, l.remaining_cents)).collect::<Vec<_>>(), vec![(0, Cents::ZERO), (1, Cents(90))], "{:?}", nearly.lines);
+    assert_eq!(state(&pool, id).await.1, "PARTLY");
+    let last = create_progress_invoice(&pool, id, &percent(6, 1_000_000)).await.unwrap();
+    assert_eq!((last.total_cents, last.item_count), (Cents(90), 1));
+    let done = progress(&pool, id).await.unwrap();
+    assert_eq!(done.lines.iter().map(|l| l.remaining_qty_e4).collect::<Vec<_>>(), vec![0, 0]);
+    assert_eq!(state(&pool, id).await.1, "FULLY");
+    assert_eq!(done.invoiced_cents, Cents(2_001 + 900_000), "6.67 three times for the 20.00 line; the 9,000.00 line to the cent");
+
+    // By line, a sliver worth nothing can be left; the estimate still counts as fully invoiced.
+    let other = estimate(&pool).await;
+    let lines = progress(&pool, other).await.unwrap().lines;
+    let takes: Vec<(i64, i64)> = lines.iter().map(|l| (l.estimate_line_id, l.quantity_e4 - if l.rate_cents == Cents(3_333) { 1 } else { 0 })).collect();
+    create_progress_invoice(&pool, other, &by_line(6, &takes)).await.unwrap();
+    assert_eq!(progress(&pool, other).await.unwrap().lines[2].remaining_qty_e4, 1);
+    assert_eq!(state(&pool, other).await.1, "FULLY");
+    assert!(create_progress_invoice(&pool, other, &percent(7, 1_000_000)).await.unwrap_err().starts_with("EST_PROGRESS_NOTHING"));
+
+    // The invoice the warnings are checked against is the one that posts.
+    let third = estimate(&pool).await;
+    let planned = invoice_input(&pool, third, &percent(8, 500_000)).await.unwrap();
+    assert_eq!(planned.lines.iter().map(|l| l.quantity_e4).collect::<Vec<_>>(), vec![5_000, 40_000, 15_000]);
+    assert_eq!(planned.customer_name, "Initech");
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM estimate_progress p JOIN estimate_lines l ON l.id = p.estimate_line_id WHERE l.estimate_id = ?1").bind(third).fetch_one(&pool).await.unwrap(), 0);
+}

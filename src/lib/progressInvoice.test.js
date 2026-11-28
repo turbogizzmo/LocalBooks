@@ -12,10 +12,17 @@ test('percent text reads as parts per million without floats', () => {
 });
 
 test('a percentage takes its share of a line, capped at what is left', () => {
-  const line = { quantityE4: 30_000, remainingQtyE4: 30_000 };
+  const line = { quantityE4: 30_000, remainingQtyE4: 30_000, rateCents: 3_333 };
   assert.equal(percentQuantityE4(line, 300_000), 9_000);
-  assert.equal(percentQuantityE4({ quantityE4: 30_000, remainingQtyE4: 6_000 }, 500_000), 6_000);
-  assert.equal(percentQuantityE4({ quantityE4: 10_000, remainingQtyE4: 0 }, 500_000), 0);
+  assert.equal(percentQuantityE4({ quantityE4: 30_000, remainingQtyE4: 6_000, rateCents: 3_333 }, 500_000), 6_000);
+  assert.equal(percentQuantityE4({ quantityE4: 10_000, remainingQtyE4: 0, rateCents: 3_333 }, 500_000), 0);
+  // A third of 1 at 20.00, three times: the last part takes the 0.0001 that could not be billed alone.
+  const one = (remainingQtyE4) => ({ quantityE4: 10_000, remainingQtyE4, rateCents: 2_000 });
+  assert.equal(percentQuantityE4(one(10_000), 333_333), 3_333);
+  assert.equal(percentQuantityE4(one(6_667), 333_333), 3_333);
+  assert.equal(percentQuantityE4(one(3_334), 333_333), 3_334);
+  // What is left bills nothing: there is no part to invoice.
+  assert.equal(percentQuantityE4(one(1), 1_000_000), 0);
 });
 
 test('a part bills quantity times rate, rounded half up like the backend', () => {

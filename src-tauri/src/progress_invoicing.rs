@@ -91,13 +91,14 @@ pub struct EstimateProgress {
 }
 
 /// SQL for an estimate's progress state, for a row of `estimates e`: `NONE`, `PARTLY` or `FULLY`.
+/// A line has something left while its remaining quantity would bill at least a cent.
 pub(crate) const STATE_SQL: &str = "CASE
     WHEN NOT EXISTS (SELECT 1 FROM estimate_progress p JOIN estimate_lines l ON l.id = p.estimate_line_id JOIN invoices i ON i.id = p.invoice_id
                      WHERE l.estimate_id = e.id AND i.is_voided = 0) THEN 'NONE'
     WHEN EXISTS (SELECT 1 FROM estimate_lines l
                  WHERE l.estimate_id = e.id AND l.percent_ppm IS NULL AND l.amount_cents > 0
-                   AND l.quantity_e4 > COALESCE((SELECT SUM(p.quantity_e4) FROM estimate_progress p JOIN invoices i ON i.id = p.invoice_id
-                                                 WHERE p.estimate_line_id = l.id AND i.is_voided = 0), 0)) THEN 'PARTLY'
+                   AND ((l.quantity_e4 - COALESCE((SELECT SUM(p.quantity_e4) FROM estimate_progress p JOIN invoices i ON i.id = p.invoice_id
+                                                   WHERE p.estimate_line_id = l.id AND i.is_voided = 0), 0)) * l.rate_cents + 5000) / 10000 > 0) THEN 'PARTLY'
     ELSE 'FULLY' END";
 
 /// Whether the estimate has a progress invoice that is not voided.
@@ -207,11 +208,33 @@ pub async fn create_progress_invoice(pool: &SqlitePool, estimate_id: i64, input:
     }
 }
 
+/// The invoice a progress invoice would post, without posting it: for the warnings every new
+/// invoice gets (stock on hand, an overdue customer) before the user confirms.
+pub async fn invoice_input(pool: &SqlitePool, estimate_id: i64, input: &ProgressInvoiceInput) -> Result<InvoiceInput, String> {
+    let mut conn = pool.acquire().await.map_err(db_err)?;
+    Ok(build(&mut conn, estimate_id, input).await?.0)
+}
+
 async fn write(tx: &mut Transaction<'_, Sqlite>, estimate_id: i64, input: &ProgressInvoiceInput) -> Result<i64, String> {
-    if let Some(why) = blocked(tx, estimate_id).await? {
+    let (mut invoice, billed) = build(tx, estimate_id, input).await?;
+    // The estimate's rep, shipping and printed fields carry over to each of its invoices.
+    let carried = crate::sales_lists::details_in_tx(tx, crate::sales_lists::SalesDoc::Estimate, estimate_id).await?;
+    invoice.details = carried.clone();
+    invoice.details.form_lines = Vec::new();
+    let invoice_id = crate::invoices::write_invoice_carrying(tx, &invoice, &carried).await?;
+    for (line_id, quantity, amount) in billed {
+        link(tx, line_id, invoice_id, quantity, amount).await?;
+    }
+    Ok(invoice_id)
+}
+
+/// Checks the request against the estimate and what it has left, and builds the invoice with
+/// what each estimate line gives it: (estimate line, quantity, amount).
+async fn build(conn: &mut sqlx::SqliteConnection, estimate_id: i64, input: &ProgressInvoiceInput) -> Result<(InvoiceInput, Vec<(i64, i64, i64)>), String> {
+    if let Some(why) = blocked(conn, estimate_id).await? {
         return Err(why);
     }
-    let lines = lines_of(tx, estimate_id).await?;
+    let lines = lines_of(conn, estimate_id).await?;
     // (line, quantity to invoice now)
     let mut parts: Vec<(&LineRow, i64)> = Vec::new();
     match (input.percent_ppm, input.takes.is_empty()) {
@@ -222,9 +245,13 @@ async fn write(tx: &mut Transaction<'_, Sqlite>, estimate_id: i64, input: &Progr
             for line in &lines {
                 let left = line.3 - line.10;
                 let wanted = mul_div_round(line.3, ppm, WHOLE_PPM).ok_or_else(overflow)?;
-                // The last invoice of a line takes what is left, so rounding never strands a sliver.
-                let quantity = wanted.min(left);
-                if quantity > 0 {
+                let mut quantity = wanted.min(left);
+                // Rounding the share can leave a sliver (0.0001 of a line) too small to bill on
+                // its own; it goes with this part, so the line can always be finished.
+                if left > quantity && quantity_amount(left - quantity, line.4).ok_or_else(overflow)? == 0 {
+                    quantity = left;
+                }
+                if quantity > 0 && quantity_amount(quantity, line.4).ok_or_else(overflow)? > 0 {
                     parts.push((line, quantity));
                 }
             }
@@ -272,13 +299,9 @@ async fn write(tx: &mut Transaction<'_, Sqlite>, estimate_id: i64, input: &Progr
     let (customer_name, tax_rate_id): (String, Option<i64>) =
         sqlx::query_as("SELECT c.name, e.tax_rate_id FROM estimates e JOIN customers c ON c.id = e.customer_id WHERE e.id = ?1")
             .bind(estimate_id)
-            .fetch_one(&mut **tx)
+            .fetch_one(&mut *conn)
             .await
             .map_err(db_err)?;
-    // The estimate's rep, shipping and printed fields carry over to each of its invoices.
-    let carried = crate::sales_lists::details_in_tx(tx, crate::sales_lists::SalesDoc::Estimate, estimate_id).await?;
-    let mut details = carried.clone();
-    details.form_lines = Vec::new();
     let invoice = InvoiceInput {
         invoice_number: None,
         customer_name,
@@ -300,13 +323,9 @@ async fn write(tx: &mut Transaction<'_, Sqlite>, estimate_id: i64, input: &Progr
         currency: None,
         tax_rate_id,
         discount_cents: Cents::ZERO,
-        details,
+        details: Default::default(),
     };
-    let invoice_id = crate::invoices::write_invoice_carrying(tx, &invoice, &carried).await?;
-    for (line_id, quantity, amount) in billed {
-        link(tx, line_id, invoice_id, quantity, amount).await?;
-    }
-    Ok(invoice_id)
+    Ok((invoice, billed))
 }
 
 async fn link(tx: &mut Transaction<'_, Sqlite>, line_id: i64, invoice_id: i64, quantity_e4: i64, amount_cents: i64) -> Result<(), String> {

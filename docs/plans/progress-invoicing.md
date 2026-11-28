@@ -52,6 +52,10 @@ quantity exactly; their amounts can differ from the estimate line's amount by a 
 when the rate times a fractional quantity doesn't come out even. The row keeps the amount the
 invoice really billed, and the report adds those up.
 
+Rounding a share can leave a sliver of a line (0.0001 of it). If that sliver would bill 0.00 on
+its own, a percentage invoice takes it together with the part before it, and a line counts as
+finished once what is left would bill nothing, so an estimate can always be invoiced to the end.
+
 A trigger refuses a row that would take a line past its quantity, so two invoices can't over-bill
 a line even if a caller skips the Rust check.
 

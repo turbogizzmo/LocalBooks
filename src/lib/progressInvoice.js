@@ -18,11 +18,17 @@ export function parsePercentPpm(text) {
   return ppm > 0 && ppm <= 1_000_000 ? ppm : null;
 }
 
-/** The quantity (× 10,000) a percentage of the estimate takes from a line: its share, capped at what is left. */
+/**
+ * The quantity (× 10,000) a percentage of the estimate takes from a line: its share, capped at
+ * what is left. A sliver the rounding would leave that is too small to bill on its own goes with
+ * this part, and a part that would bill nothing is left out, as the backend does.
+ */
 export function percentQuantityE4(line, ppm) {
   const wanted = mulDivRound(line.quantityE4, ppm, WHOLE_PPM);
   const left = BigInt(line.remainingQtyE4);
-  return Number(wanted < left ? wanted : left);
+  let quantity = wanted < left ? wanted : left;
+  if (left > quantity && mulDivRound(left - quantity, line.rateCents, QUANTITY_SCALE) === 0n) quantity = left;
+  return quantity > 0n && mulDivRound(quantity, line.rateCents, QUANTITY_SCALE) > 0n ? Number(quantity) : 0;
 }
 
 /** What a quantity (× 10,000) bills at a rate in cents. */

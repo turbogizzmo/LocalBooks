@@ -21,7 +21,9 @@ pub async fn create_progress_invoice(
     confirmed: Option<Vec<String>>,
 ) -> Result<InvoiceSummary, String> {
     let pool = db.pool().await;
-    guards::check(&pool, guards::dated(input.issue_date), confirmed.as_deref()).await?;
+    // The same warnings as any new invoice: its date, the stock it sells and an overdue customer.
+    let planned = progress_invoicing::invoice_input(&pool, estimate_id, &input).await?;
+    guards::check(&pool, guards::invoice(&planned, None), confirmed.as_deref()).await?;
     let invoice = progress_invoicing::create_progress_invoice(&pool, estimate_id, &input).await?;
     notify(&app);
     Ok(invoice)
