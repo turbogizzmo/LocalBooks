@@ -62,6 +62,9 @@ pub struct TieOutDifference {
     pub ledger_cents: i64,
     pub subledger_cents: i64,
     pub difference_cents: i64,
+    /// `REVALUATION` for a currency revaluation or its next-day reversal: an adjustment the aging
+    /// report doesn't carry by design, not a mistake to fix.
+    pub note: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -80,6 +83,16 @@ pub struct TieOutSection {
     /// document and its entry disagree in a way the per-entry comparison can't see (for example
     /// different dates).
     pub unexplained_cents: i64,
+    /// The totals agree and no transaction differs. Two stray entries that cancel leave the totals
+    /// equal but are still listed, so the section does not agree.
+    pub agrees: bool,
+}
+
+impl TieOutSection {
+    fn checked(mut self) -> Self {
+        self.agrees = self.difference_cents == 0 && self.unexplained_cents == 0 && self.differences.is_empty();
+        self
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -87,7 +100,7 @@ pub struct TieOutSection {
 pub struct TieOut {
     pub as_of: NaiveDate,
     pub sections: Vec<TieOutSection>,
-    /// Every control account agrees with its report.
+    /// Every control account agrees with its report, total and transaction by transaction.
     pub ties_out: bool,
 }
 
@@ -239,6 +252,13 @@ async fn party_section(pool: &SqlitePool, party: &Party, as_of: NaiveDate) -> Re
     }
     let differing: Vec<(i64, i64, i64)> = pairs.into_iter().filter(|(_, (l, s))| l != s).map(|(e, (l, s))| (e, l, s)).collect();
     let headers = headers(pool, &differing.iter().map(|d| d.0).collect::<Vec<_>>()).await?;
+    let revaluations: std::collections::HashSet<i64> =
+        sqlx::query_scalar("SELECT journal_entry_id FROM fx_revaluations UNION SELECT reversal_entry_id FROM fx_revaluations")
+            .fetch_all(pool)
+            .await
+            .map_err(db_err)?
+            .into_iter()
+            .collect();
     let mut differences = Vec::with_capacity(differing.len());
     for (entry, l, s) in differing {
         let (entry_number, entry_date, source_type, memo, party_name) =
@@ -254,6 +274,7 @@ async fn party_section(pool: &SqlitePool, party: &Party, as_of: NaiveDate) -> Re
             ledger_cents: l,
             subledger_cents: s,
             difference_cents: sub(l, s)?,
+            note: revaluations.contains(&entry).then_some("REVALUATION"),
         });
     }
     differences.sort_by(|a, b| (&a.entry_date, a.entry_number).cmp(&(&b.entry_date, b.entry_number)));
@@ -268,7 +289,9 @@ async fn party_section(pool: &SqlitePool, party: &Party, as_of: NaiveDate) -> Re
         // Live entries sum to the control balance, so what's left over is the gap between the
         // documents placed on entries and the report's own total.
         unexplained_cents: sub(placed_cents, subledger_cents)?,
-    })
+        agrees: false,
+    }
+    .checked())
 }
 
 /// The inventory asset accounts against Inventory Valuation, with the per-entry differences Clean
@@ -293,6 +316,7 @@ async fn inventory_section(pool: &SqlitePool, as_of: NaiveDate) -> Result<TieOut
             ledger_cents: d.ledger_cents,
             subledger_cents: d.stock_cents,
             difference_cents: d.difference_cents,
+            note: None,
         });
     }
     Ok(TieOutSection {
@@ -307,14 +331,16 @@ async fn inventory_section(pool: &SqlitePool, as_of: NaiveDate) -> Result<TieOut
         difference_cents,
         differences,
         unexplained_cents: sub(difference_cents, listed)?,
-    })
+        agrees: false,
+    }
+    .checked())
 }
 
 /// Accounts Receivable, Accounts Payable and the inventory asset accounts, each beside its report
 /// total as of `as_of`, with the transactions behind any difference.
 pub async fn tie_out(pool: &SqlitePool, as_of: NaiveDate) -> Result<TieOut, String> {
     let sections = vec![party_section(pool, &RECEIVABLE, as_of).await?, party_section(pool, &PAYABLE, as_of).await?, inventory_section(pool, as_of).await?];
-    let ties_out = sections.iter().all(|s| s.difference_cents == 0);
+    let ties_out = sections.iter().all(|s| s.agrees);
     Ok(TieOut { as_of, sections, ties_out })
 }
 

@@ -220,3 +220,43 @@ async fn the_seeded_test_companies_leave_nothing_unexplained() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn stray_entries_that_cancel_are_still_reported() {
+    let pool = test_pool().await;
+    everyday_documents(&pool).await;
+    let (checking, receivable) = (account(&pool, "1010").await, control(&pool, "ACCOUNTS_RECEIVABLE").await);
+    let up = journal(&pool, "2026-03-01", "Booked to A/R by hand", receivable, checking, 500).await;
+    let down = journal(&pool, "2026-03-05", "Taken back out by hand", checking, receivable, 500).await;
+    let result = tie_out(&pool, d("2026-12-31")).await.unwrap();
+    let ar = section(&result, "RECEIVABLE");
+    assert_eq!((ar.difference_cents, ar.unexplained_cents), (0, 0), "the totals agree");
+    assert_eq!(ar.differences.iter().map(|x| (x.journal_entry_id, x.difference_cents)).collect::<Vec<_>>(), vec![(up, 500), (down, -500)]);
+    assert!(!ar.agrees && !result.ties_out, "but two transactions have no document behind them");
+    assert!(section(&result, "PAYABLE").agrees);
+    // Between the two, the total is off as well.
+    assert_eq!(section(&tie_out(&pool, d("2026-03-02")).await.unwrap(), "RECEIVABLE").difference_cents, 500);
+}
+
+#[tokio::test]
+async fn a_currency_revaluation_is_named_not_treated_as_a_mistake() {
+    let pool = test_pool().await;
+    let (receivable, gain) = (control(&pool, "ACCOUNTS_RECEIVABLE").await, account(&pool, "4100").await);
+    // What Currency Revaluation posts: the adjustment on the date and its reversal the next day.
+    let adjustment = journal(&pool, "2026-12-31", "Currency revaluation", receivable, gain, 1_200).await;
+    let reversal = journal(&pool, "2027-01-01", "Reverse currency revaluation", gain, receivable, 1_200).await;
+    sqlx::query("INSERT INTO fx_revaluations (as_of, rates, net_change_cents, journal_entry_id, reversal_entry_id) VALUES ('2026-12-31', '{\"EUR\": 1100000}', 1200, ?1, ?2)")
+        .bind(adjustment)
+        .bind(reversal)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let on_the_date = tie_out(&pool, d("2026-12-31")).await.unwrap();
+    let ar = section(&on_the_date, "RECEIVABLE");
+    assert_eq!(ar.difference_cents, 1_200);
+    assert_eq!(ar.differences.iter().map(|x| (x.journal_entry_id, x.note)).collect::<Vec<_>>(), vec![(adjustment, Some("REVALUATION"))]);
+    // A hand-made journal entry beside it carries no note.
+    let stray = journal(&pool, "2026-12-31", "By hand", receivable, gain, 300).await;
+    let both = tie_out(&pool, d("2026-12-31")).await.unwrap();
+    assert_eq!(section(&both, "RECEIVABLE").differences.iter().find(|x| x.journal_entry_id == stray).unwrap().note, None);
+}

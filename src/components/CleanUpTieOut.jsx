@@ -38,8 +38,14 @@ function Section({ section }) {
     <section className="qb-panel">
       <div className="flex flex-wrap items-center gap-2 border-b border-qb-border px-3 py-2">
         <h3 className="text-sm font-semibold">{text.title}</h3>
-        <span className={`text-xs ${section.differenceCents ? 'text-qb-negative' : 'text-qb-ink-muted'}`}>
-          {section.accounts.length === 0 ? text.empty : section.differenceCents ? `Off by ${formatCents(section.differenceCents)}` : 'They agree'}
+        <span className={`text-xs ${section.agrees ? 'text-qb-ink-muted' : 'text-qb-negative'}`}>
+          {section.accounts.length === 0 && section.agrees
+            ? text.empty
+            : section.differenceCents
+              ? `Off by ${formatCents(section.differenceCents)}`
+              : section.agrees
+                ? 'They agree'
+                : 'The totals agree, but the transactions below cancel each other out'}
         </span>
       </div>
       {section.accounts.length > 0 && (
@@ -103,7 +109,12 @@ function Section({ section }) {
                         </button>
                       </td>
                       <td className="qb-grid-cell">{SOURCE_LABEL[d.sourceType] ?? d.sourceType}</td>
-                      <td className="qb-grid-cell">{[d.partyName, d.memo].filter(Boolean).join(' · ')}</td>
+                      <td className="qb-grid-cell">
+                        {[d.partyName, d.memo].filter(Boolean).join(' · ')}
+                        {d.note === 'REVALUATION' && (
+                          <span className="block text-xs text-qb-ink-muted">Currency revaluation: the aging report keeps invoices at their booked rate, and this reverses the next day. Nothing to fix.</span>
+                        )}
+                      </td>
                       {showAccount && <td className="qb-grid-cell">{d.accountName}</td>}
                       <td className="qb-grid-cell num">{formatCents(d.ledgerCents)}</td>
                       <td className="qb-grid-cell num">{formatCents(d.subledgerCents)}</td>
@@ -121,7 +132,7 @@ function Section({ section }) {
               })}
             </tbody>
           </table>
-          <p className="px-3 py-2 text-xs text-qb-ink-muted">{text.fix}</p>
+          {section.differences.some((d) => !d.note) && <p className="px-3 py-2 text-xs text-qb-ink-muted">{text.fix}</p>}
         </>
       )}
       {section.unexplainedCents !== 0 && (

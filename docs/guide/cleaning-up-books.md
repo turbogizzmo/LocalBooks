@@ -129,7 +129,10 @@ on the account, what the report holds for it, and the difference. Click one to s
 usual cause is a journal entry made straight to Accounts Receivable or Accounts Payable: it changes
 the Balance Sheet, but it names no invoice or bill, so the aging report can't show it. Books
 imported as journal entries only (see the [Desktop Migration Wizard](desktop-migration.md)) show their
-receivables and payables here for the same reason.
+receivables and payables here for the same reason. Two entries that cancel each other are listed
+even though the totals agree. A [currency revaluation](currency-revaluation.md) is listed on its
+date and marked as one: the aging report keeps invoices at their booked rate, and the revaluation
+reverses the next day, so there is nothing to fix.
 
 To fix one, void it and enter it as the document it stands for (an invoice, payment, credit memo,
 bill or vendor credit), or move the amount to the right account with a journal entry. If part of a
