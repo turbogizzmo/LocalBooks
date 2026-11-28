@@ -102,6 +102,7 @@ mod price_levels;
 mod print_batches;
 mod print_queue;
 mod profile_lists;
+mod progress_invoicing;
 mod purchase_lines;
 mod qbmac_import;
 mod qbw_backup;

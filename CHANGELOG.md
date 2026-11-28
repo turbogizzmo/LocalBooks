@@ -18,6 +18,11 @@ becomes its release notes on GitHub and in the app's update window (see
   type from the Balance sheet, and lists any account whose imported total differs from its
   Balance sheet balance. A full import makes invoices, bills and payments. The export doesn't say
   which invoice a payment paid, so payments still go to the oldest open invoices.
+- **Invoice an estimate in parts (progress invoicing).** On an estimate, choose **Progress
+  invoice…** and bill a percentage of it or a quantity of each line. Tillhouse tracks what each
+  line has left, and the estimate shows as partly invoiced until it is all billed. Voiding a
+  progress invoice gives its part back. **Progress Invoices vs. Estimates** now lists each invoice
+  under its estimate. An estimate with a discount or a percent charge is still invoiced whole.
 - **Daily backups now cover every company.** The automatic backup used to run only when Tillhouse
   started, so a company you opened afterwards, or one that asks for a password, was never backed
   up automatically. It now also runs when a company opens and when you sign in. Each company is

@@ -149,3 +149,66 @@ async fn bad_range_is_refused() {
     assert!(run(&pool, JobReportKind::JobProfitSummary, &params, d(31)).await.unwrap_err().starts_with("RPT_BAD_RANGE"));
     assert!(profit_and_loss_by_job(&pool, d(20), d(10)).await.unwrap_err().starts_with("RPT_BAD_RANGE"));
 }
+
+#[tokio::test]
+async fn progress_invoices_list_each_part_under_its_estimate() {
+    use crate::progress_invoicing::{create_progress_invoice, ProgressInvoiceInput};
+    let pool = test_pool().await;
+    let services = account_id(&pool, "4100").await;
+    let line = crate::sales::SalesLineInput {
+        product_service_id: None,
+        description: "Remodel".into(),
+        quantity_e4: 10_000,
+        rate_cents: Cents(1_000_000),
+        income_account_id: services,
+        class_id: None,
+        is_taxable: false,
+        service_date: None,
+    };
+    let input = crate::estimates::EstimateInput {
+        estimate_number: None,
+        customer_name: "Acme:Kitchen".into(),
+        estimate_date: d(2),
+        expiration_date: None,
+        memo: None,
+        lines: vec![line],
+        tax_rate_id: None,
+        discount_cents: Cents::ZERO,
+        details: Default::default(),
+    };
+    let estimate = crate::estimates::create_estimate(&pool, input).await.unwrap();
+    let part = |day: u32, ppm: i64| ProgressInvoiceInput { issue_date: d(day), due_date: d(day + 5), percent_ppm: Some(ppm), takes: Vec::new() };
+    let first = create_progress_invoice(&pool, estimate.id, &part(5, 300_000)).await.unwrap();
+    let second = create_progress_invoice(&pool, estimate.id, &part(12, 450_000)).await.unwrap();
+
+    let report = run(&pool, JobReportKind::ProgressInvoices, &JobReportParams::default(), d(31)).await.unwrap();
+    let at = report.rows.iter().position(|r| r.estimate_id == Some(estimate.id)).unwrap();
+    let head = &report.rows[at];
+    assert_eq!(
+        (head.cells[2].clone(), head.cells[3].clone(), head.cells[4].clone(), head.cells[5].clone(), head.cells[6].clone()),
+        (json!("Partly invoiced"), json!(1_000_000), json!(750_000), json!(75.0), json!("2 invoices"))
+    );
+    // Each part, oldest first, with its amount, its share of the estimate and its entry to open.
+    let parts = &report.rows[at + 1..at + 3];
+    assert_eq!(
+        (parts[0].cells[4].clone(), parts[0].cells[5].clone(), parts[0].cells[6].clone()),
+        (json!(300_000), json!(30.0), json!(first.invoice_number.to_string()))
+    );
+    assert_eq!(
+        (parts[1].cells[4].clone(), parts[1].cells[5].clone(), parts[1].cells[6].clone()),
+        (json!(450_000), json!(45.0), json!(second.invoice_number.to_string()))
+    );
+    assert_eq!((parts[0].journal_entry_id, parts[1].journal_entry_id), (first.journal_entry_id, second.journal_entry_id));
+    assert_eq!((parts[0].depth, parts[0].estimate_id), (2, None));
+    // The parts don't count twice in the totals.
+    let total = report.rows.last().unwrap();
+    assert_eq!((total.cells[3].clone(), total.cells[4].clone()), (json!(1_000_000), json!(750_000)));
+
+    // A voided part drops out; one part left shows on the estimate's own row.
+    crate::ledger::void_transaction(&pool, second.journal_entry_id.unwrap()).await.unwrap();
+    let report = run(&pool, JobReportKind::ProgressInvoices, &JobReportParams::default(), d(31)).await.unwrap();
+    let at = report.rows.iter().position(|r| r.estimate_id == Some(estimate.id)).unwrap();
+    assert_eq!((report.rows[at].cells[4].clone(), report.rows[at].cells[6].clone()), (json!(300_000), json!(first.invoice_number.to_string())));
+    assert_eq!(report.rows[at].journal_entry_id, first.journal_entry_id);
+    assert_ne!(report.rows[at + 1].depth, 2);
+}

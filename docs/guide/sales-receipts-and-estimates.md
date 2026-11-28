@@ -49,9 +49,42 @@ Lines priced at 0.00 are left off the invoice, since an invoice line needs an am
 over instead (and price them on the invoice), untick **Don't put zero-amount lines on the
 invoice** in **Preferences › Sales & Customers**.
 
-Invoicing an estimate in parts (progress invoicing) isn't available yet: an estimate becomes one
-invoice. To ship and bill an accepted estimate in parts, make it a sales order instead: choose
-**Create sales order** in its menu (see [Sales orders](sales-orders.md#from-an-estimate)).
+## Invoice an estimate in parts (progress invoicing)
+
+For a job billed in stages (a deposit, then a part at each milestone), invoice the estimate a part
+at a time instead of all at once.
+
+1. Open the estimate's menu and choose **Progress invoice…** (or click **Progress Invoice** on the
+   open estimate).
+2. Choose how to pick the part:
+   - **A percentage of the estimate:** type the percent, such as `30`. Every line is invoiced for
+     that share of its quantity. The percent is of the estimate as written, so 30, then 50, then
+     20 invoices all of it. If you ask for more than is left, the invoice takes what is left.
+   - **By line:** type a quantity for each line you're billing now. Leave a line blank to bill it
+     later.
+3. The table shows each line's quantity, what has been invoiced, what is left, and what this
+   invoice will bill. Check the **Invoice date** and **Due** date, and click **Create invoice**.
+
+The invoice posts like any other and appears in **Sales › Invoices**. The estimate shows
+**partly invoiced** until every line is invoiced, then **invoiced in parts**. **Reports › Jobs ›
+Progress Invoices vs. Estimates** lists each invoice under its estimate with its amount and share.
+
+- **Voiding** a progress invoice gives its part back to the estimate, to invoice again.
+- **Editing** one keeps the lines that still match the estimate (same item, description and
+  rate), at the quantity you changed them to. A line you reword or reprice no longer counts
+  against the estimate.
+- A part is a quantity at the estimate's rate, so 30% of one job priced at 10,000.00 bills
+  3,000.00. When a rate times a part quantity doesn't come out to a whole cent, the parts can add
+  up to a cent more or less than the estimate line.
+- Once an estimate has a progress invoice, finish it with progress invoices: **Edit as invoice…**,
+  **Convert to invoice now**, **Create sales order** and **Mark rejected** are off until its
+  progress invoices are voided.
+- An estimate with a **discount** or a **percent charge** can't be invoiced in parts yet. Invoice
+  it whole, or make it a sales order. Subtotal lines aren't copied to progress invoices, and lines
+  priced at 0.00 have nothing to invoice.
+
+To ship and bill by quantity with back orders, a sales order may suit better: choose **Create
+sales order** in the estimate's menu (see [Sales orders](sales-orders.md#from-an-estimate)).
 
 ### Turn estimates off
 

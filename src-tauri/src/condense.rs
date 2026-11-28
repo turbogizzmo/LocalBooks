@@ -74,6 +74,7 @@ pub const TRANSACTION_TABLES: &[(&str, &[&str])] = &[
     ("document_tax_parts", &[]),
     ("estimate_form_lines", &[]),
     ("estimate_lines", &[]),
+    ("estimate_progress", &[]),
     ("estimates", &["estimate_date"]),
     ("expense_lines", &[]),
     ("expenses", &["expense_date"]),

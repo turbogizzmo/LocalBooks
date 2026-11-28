@@ -121,6 +121,7 @@ features![
     price_levels,
     print_batches,
     print_queue,
+    progress_invoicing,
     profile_lists,
     purchase_lines,
     purchase_orders,

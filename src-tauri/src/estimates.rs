@@ -49,23 +49,33 @@ pub struct EstimateSummary {
     pub line_count: i64,
     /// The sales order this estimate became, if it did.
     pub sales_order_number: Option<i64>,
+    /// Invoiced in parts (`progress_invoicing`): `NONE`, `PARTLY` or `FULLY`.
+    pub progress: String,
 }
 
 const SUMMARY_SELECT: &str = "
     SELECT e.id, e.estimate_number, c.name AS customer_name, e.estimate_date, e.expiration_date, e.status, e.memo,
            e.total_cents, e.tax_rate_id, e.tax_cents, e.discount_cents, e.converted_to_invoice_id, i.invoice_number,
            (SELECT COUNT(*) FROM estimate_lines WHERE estimate_id = e.id) AS line_count,
-           (SELECT o.order_number FROM sales_orders o WHERE o.estimate_id = e.id) AS sales_order_number
+           (SELECT o.order_number FROM sales_orders o WHERE o.estimate_id = e.id) AS sales_order_number,
+           {PROGRESS} AS progress
     FROM estimates e
     JOIN customers c ON c.id = e.customer_id
     LEFT JOIN invoices i ON i.id = e.converted_to_invoice_id";
 
+fn summary_select() -> String {
+    SUMMARY_SELECT.replace("{PROGRESS}", crate::progress_invoicing::STATE_SQL)
+}
+
 pub async fn list_estimates(pool: &SqlitePool) -> Result<Vec<EstimateSummary>, String> {
-    sqlx::query_as::<_, EstimateSummary>(sqlx::AssertSqlSafe(format!("{SUMMARY_SELECT} ORDER BY e.estimate_number DESC"))).fetch_all(pool).await.map_err(db_err)
+    sqlx::query_as::<_, EstimateSummary>(sqlx::AssertSqlSafe(format!("{} ORDER BY e.estimate_number DESC", summary_select())))
+        .fetch_all(pool)
+        .await
+        .map_err(db_err)
 }
 
 async fn get_estimate(pool: &SqlitePool, id: i64) -> Result<EstimateSummary, String> {
-    sqlx::query_as::<_, EstimateSummary>(sqlx::AssertSqlSafe(format!("{SUMMARY_SELECT} WHERE e.id = ?1"))).bind(id).fetch_one(pool).await.map_err(db_err)
+    sqlx::query_as::<_, EstimateSummary>(sqlx::AssertSqlSafe(format!("{} WHERE e.id = ?1", summary_select()))).bind(id).fetch_one(pool).await.map_err(db_err)
 }
 
 pub async fn create_estimate(pool: &SqlitePool, input: EstimateInput) -> Result<EstimateSummary, String> {
@@ -188,6 +198,12 @@ pub async fn set_estimate_status(pool: &SqlitePool, estimate_id: i64, status: &s
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sales_orders WHERE estimate_id = ?1)").bind(estimate_id).fetch_one(pool).await.map_err(db_err)?;
     if ordered {
         return Err("EST_ORDERED: this estimate became a sales order; its status no longer changes".into());
+    }
+    if status == "REJECTED" {
+        let mut tx = pool.begin().await.map_err(db_err)?;
+        if crate::progress_invoicing::has_live(&mut tx, estimate_id).await? {
+            return Err("EST_PROGRESS: this estimate is being invoiced in parts and can't be rejected; void its progress invoices first".into());
+        }
     }
     let result = sqlx::query("UPDATE estimates SET status = ?1 WHERE id = ?2 AND status <> 'CONVERTED'")
         .bind(status)
@@ -337,6 +353,9 @@ async fn check_convertible(tx: &mut Transaction<'_, Sqlite>, estimate_id: i64) -
         sqlx::query_scalar("SELECT order_number FROM sales_orders WHERE estimate_id = ?1").bind(estimate_id).fetch_optional(&mut **tx).await.map_err(db_err)?;
     if let Some(number) = ordered {
         return Err(format!("EST_ORDERED: this estimate became sales order #{number}; invoice the order instead"));
+    }
+    if crate::progress_invoicing::has_live(tx, estimate_id).await? {
+        return Err("EST_PROGRESS: this estimate is being invoiced in parts; invoice the rest with a progress invoice".into());
     }
     match status.as_str() {
         "CONVERTED" => Err("EST_CONVERTED: this estimate has already been converted to an invoice".to_string()),

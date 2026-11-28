@@ -297,7 +297,7 @@ receipt or credit memo.
 | **Item Estimates vs. Actuals** | Estimated against actual revenue for each product or service |
 | **Profit and Loss by Job** | The Profit and Loss with a column for each customer and job, like Profit and Loss by Class |
 | **Estimates by Job** | Every estimate, grouped by customer and job, with its status and amount |
-| **Progress Invoices vs. Estimates** | Each estimate's total, how much of it has been invoiced, and the share |
+| **Progress Invoices vs. Estimates** | Each estimate's total, how much of it has been invoiced and the share, with each progress invoice listed under its estimate |
 
 1. Choose the **Report period**. The job reports start at **All dates**; Profit and Loss by Job starts
    at **Fiscal year to date**.
@@ -319,9 +319,12 @@ What counts:
   job's cost. Record what you pay for labor as a bill, check or expense line charged to the job.
 - **Estimates have no cost**, so the estimate reports compare revenue only. Rejected estimates are
   left out; an estimate discount counts against the estimate's revenue.
-- An estimate turns into one invoice for its whole amount, so **Progress Invoices vs. Estimates**
-  shows each estimate as either invoiced in full (with the invoice number; click to open it) or not
-  yet invoiced. An edited invoice is followed to its replacement; a voided one counts as not invoiced.
+- **Progress Invoices vs. Estimates** shows, for each estimate, its total, what has been invoiced
+  and the share. An estimate invoiced whole shows its one invoice (click to open it). An estimate
+  [invoiced in parts](sales-receipts-and-estimates.md#invoice-an-estimate-in-parts-progress-invoicing)
+  shows **Partly invoiced** or **Invoiced**, with a row under it for each progress invoice: its
+  date, amount (tax included, like the estimate total) and share of the estimate. Click a part to
+  open it. An edited invoice is followed to its replacement; a voided one counts as not invoiced.
 - Lines entered before job costing was added have no customer or job.
 
 ## Detail reports

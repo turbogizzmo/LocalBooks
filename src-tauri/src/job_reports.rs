@@ -1014,6 +1014,30 @@ async fn estimates_report(pool: &SqlitePool, report: &mut JobReport, customers: 
         None
     };
 
+    // The invoices of an estimate invoiced in parts (`progress_invoicing`), oldest first:
+    // (invoice number, date, invoice total, entry).
+    type Part = (i64, NaiveDate, Cents, Option<i64>);
+    let mut parts: HashMap<i64, Vec<Part>> = HashMap::new();
+    for (estimate_id, number, date, total, entry) in sqlx::query_as::<_, (i64, i64, NaiveDate, Cents, Option<i64>)>(
+        "SELECT l.estimate_id, i.invoice_number, i.issue_date, i.total_cents, i.journal_entry_id
+         FROM estimate_progress p JOIN estimate_lines l ON l.id = p.estimate_line_id JOIN invoices i ON i.id = p.invoice_id
+         WHERE i.is_voided = 0
+         GROUP BY l.estimate_id, i.id ORDER BY i.issue_date, i.invoice_number",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?
+    {
+        parts.entry(estimate_id).or_default().push((number, date, total, entry));
+    }
+    let states: HashMap<i64, String> =
+        sqlx::query_as::<_, (i64, String)>(sqlx::AssertSqlSafe(format!("SELECT e.id, {} FROM estimates e", crate::progress_invoicing::STATE_SQL)))
+            .fetch_all(pool)
+            .await
+            .map_err(db_err)?
+            .into_iter()
+            .collect();
+
     let progress = report.kind == JobReportKind::ProgressInvoices;
     report.columns = if progress {
         vec![
@@ -1059,33 +1083,57 @@ async fn estimates_report(pool: &SqlitePool, report: &mut JobReport, customers: 
         let (mut estimated, mut invoiced) = (Cents::ZERO, Cents::ZERO);
         for e in &by_job[&job] {
             let invoice = e.invoice_id.and_then(live_invoice);
-            let billed = invoice.map_or(Cents::ZERO, |(_, total, _)| total);
+            let in_parts = parts.get(&e.id).map(Vec::as_slice).unwrap_or_default();
+            let billed = match in_parts {
+                [] => invoice.map_or(Cents::ZERO, |(_, total, _)| total),
+                parts => Cents::checked_sum(parts.iter().map(|p| p.2)).ok_or_else(overflow)?,
+            };
+            let status = match states.get(&e.id).map(String::as_str) {
+                Some("PARTLY") => "Partly invoiced",
+                Some("FULLY") => "Invoiced",
+                _ => status_label(&e.status),
+            };
             let cells = if progress {
                 vec![
                     json!(e.estimate_date),
                     json!(e.estimate_number.to_string()),
-                    json!(status_label(&e.status)),
+                    json!(status),
                     money(e.total_cents),
                     money(billed),
                     percent(billed, e.total_cents),
-                    invoice.map_or(Value::Null, |(n, _, _)| json!(n.to_string())),
+                    match in_parts {
+                        [] => invoice.map_or(Value::Null, |(n, _, _)| json!(n.to_string())),
+                        [one] => json!(one.0.to_string()),
+                        many => json!(format!("{} invoices", many.len())),
+                    },
                 ]
             } else {
-                vec![
-                    json!(e.estimate_date),
-                    json!(e.estimate_number.to_string()),
-                    json!(status_label(&e.status)),
-                    json!(e.expiration_date),
-                    json!(e.memo),
-                    money(e.total_cents),
-                ]
+                vec![json!(e.estimate_date), json!(e.estimate_number.to_string()), json!(status), json!(e.expiration_date), json!(e.memo), money(e.total_cents)]
             };
             let mut r = row(RowKind::Detail, 1, cells);
             r.estimate_id = Some(e.id);
             if progress {
-                r.journal_entry_id = invoice.map(|(_, _, entry)| entry);
+                r.journal_entry_id = match in_parts {
+                    [] => invoice.map(|(_, _, entry)| entry),
+                    [one] => one.3,
+                    _ => None,
+                };
             }
             report.rows.push(r);
+            // Each part under its estimate: when it was invoiced, for how much, and its share.
+            if progress && in_parts.len() > 1 {
+                for (number, date, total, entry) in in_parts {
+                    let mut cells = vec![Value::Null; width];
+                    cells[0] = json!(date);
+                    cells[1] = json!(format!("Invoice {number}"));
+                    cells[4] = money(*total);
+                    cells[5] = percent(*total, e.total_cents);
+                    cells[6] = json!(number.to_string());
+                    let mut part = row(RowKind::Detail, 2, cells);
+                    part.journal_entry_id = *entry;
+                    report.rows.push(part);
+                }
+            }
             estimated = estimated.checked_add(e.total_cents).ok_or_else(overflow)?;
             invoiced = invoiced.checked_add(billed).ok_or_else(overflow)?;
         }

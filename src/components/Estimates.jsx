@@ -20,6 +20,7 @@ import { SortTh, useSort } from './SortHead.jsx';
 import NameField from './NameField.jsx';
 import DocNumberBox, { useDocNumber } from './DocNumberBox.jsx';
 import DateBox from './DateBox.jsx';
+import ProgressInvoiceDialog from './ProgressInvoiceDialog.jsx';
 import { SaveButtons, useFormFlow } from '../lib/formFlow.jsx';
 import { useCustomerDelivery, useSalesPrefs } from '../lib/salesPrefs.js';
 import { FormInfoPanel } from './InfoPanel.jsx';
@@ -219,6 +220,8 @@ function EstimateList({ accounts, intent, navigate }) {
   const { salesOrders } = useSalesPrefs();
   const [composing, setComposing] = useState(intent?.action === 'estimate');
   const [notice, setNotice] = useState(null);
+  // The estimate the Progress invoice dialog is open for.
+  const [progressFor, setProgressFor] = useState(null);
   // Duplicate: the saved estimate the new one on the form starts from (and a key to start afresh).
   const [copyOf, setCopyOf] = useState(null);
   const [formKey, setFormKey] = useState(0);
@@ -291,6 +294,19 @@ function EstimateList({ accounts, intent, navigate }) {
   return (
     <div className="flex h-full flex-col gap-2 p-2">
       {printPortal}
+      {progressFor && (
+        <ProgressInvoiceDialog
+          estimate={progressFor}
+          onClose={() => setProgressFor(null)}
+          onDone={(invoice) => {
+            setProgressFor(null);
+            setNotice({
+              kind: 'success',
+              text: `Invoice #${invoice.invoiceNumber} for ${formatCents(invoice.totalCents)} posted for part of estimate #${progressFor.estimateNumber}. See Reports › Jobs › Progress Invoices vs. Estimates.`,
+            });
+          }}
+        />
+      )}
       {composing && viewing && (
         <SavedDocView
           label="Estimate"
@@ -308,9 +324,24 @@ function EstimateList({ accounts, intent, navigate }) {
                 id: 'to-invoice',
                 label: 'Create Invoice',
                 icon: 'HomeInvoice',
-                hint: viewing.status === 'CONVERTED' ? 'Already turned into an invoice' : viewing.status === 'REJECTED' ? 'Mark it pending or accepted first' : 'Load its lines into the invoice form to review before posting',
-                disabled: viewing.status === 'CONVERTED' || viewing.status === 'REJECTED',
+                hint:
+                  viewing.status === 'CONVERTED'
+                    ? 'Already turned into an invoice'
+                    : viewing.status === 'REJECTED'
+                      ? 'Mark it pending or accepted first'
+                      : viewing.progress !== 'NONE'
+                        ? 'Being invoiced in parts: use Progress Invoice for the rest'
+                        : 'Load its lines into the invoice form to review before posting',
+                disabled: viewing.status === 'CONVERTED' || viewing.status === 'REJECTED' || viewing.progress !== 'NONE',
                 onClick: () => navigate('sales/invoices', 'from-estimate', { estimateId: viewing.id }),
+              },
+              {
+                id: 'progress-invoice',
+                label: 'Progress Invoice',
+                icon: 'HomeInvoice',
+                hint: viewing.progress === 'FULLY' ? 'Every line is already invoiced' : 'Invoice part of it now: a percentage, or a quantity of each line',
+                disabled: viewing.status === 'CONVERTED' || viewing.status === 'REJECTED' || Boolean(viewing.salesOrderNumber) || viewing.progress === 'FULLY',
+                onClick: () => setProgressFor(viewing),
               },
             ],
           ]}
@@ -384,8 +415,10 @@ function EstimateList({ accounts, intent, navigate }) {
               )}
               {shown.map((e) => {
                 const expired = e.status !== 'CONVERTED' && e.expirationDate && e.expirationDate < today;
-                // An estimate that became a sales order is invoiced through the order.
-                const open = e.status !== 'CONVERTED' && !e.salesOrderNumber;
+                // An estimate that became a sales order is invoiced through the order, and one being
+                // invoiced in parts is finished with more progress invoices.
+                const open = e.status !== 'CONVERTED' && !e.salesOrderNumber && e.progress === 'NONE';
+                const canProgress = e.status !== 'CONVERTED' && e.status !== 'REJECTED' && !e.salesOrderNumber && e.progress !== 'FULLY';
                 return (
                   <tr key={e.id} className="qb-grid-row cursor-pointer" {...rowKeys({ first: e === shown[0], open: () => openEstimate(e) })}>
                     <td className="qb-grid-cell">
@@ -400,7 +433,8 @@ function EstimateList({ accounts, intent, navigate }) {
                       {STATUS[e.status].label}
                       {e.status === 'CONVERTED' && e.invoiceNumber ? ` #${e.invoiceNumber}` : ''}
                       {e.salesOrderNumber ? ` · sales order #${e.salesOrderNumber}` : ''}
-                      {expired ? ' · expired' : ''}
+                      {e.progress === 'PARTLY' ? ' · partly invoiced' : e.progress === 'FULLY' ? ' · invoiced in parts' : ''}
+                      {expired && e.progress !== 'FULLY' ? ' · expired' : ''}
                     </td>
                     <td className="qb-grid-cell cell-tight text-center">
                       <RowMenu
@@ -424,6 +458,17 @@ function EstimateList({ accounts, intent, navigate }) {
                               confirmLabel: 'Create invoice',
                             },
                             onSelect: () => convert(e),
+                          },
+                          {
+                            label: 'Progress invoice…',
+                            disabled: !canProgress,
+                            hint:
+                              e.progress === 'FULLY'
+                                ? 'Every line is already invoiced'
+                                : e.status === 'REJECTED'
+                                  ? 'Mark it pending or accepted first'
+                                  : 'Invoice part of it now: a percentage, or a quantity of each line',
+                            onSelect: () => setProgressFor(e),
                           },
                           salesOrders && {
                             label: 'Create sales order',
