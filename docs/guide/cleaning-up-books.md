@@ -109,6 +109,36 @@ check posted straight to the inventory account. Click one to see its lines. To f
 record the stock with **Adjust stock…** in **Sales › Products & Services**, or move the amount to the right account with a
 journal entry.
 
+## Check that the subledgers agree with the ledger
+
+**Subledgers vs. ledger** answers one question in one step: do the Balance Sheet accounts that hold
+what customers owe, what you owe vendors and what your stock is worth agree with the reports that
+list the detail? It only reads your books; it posts and changes nothing.
+
+Choose the **As of** date (**Last year end** sets it to the end of last year). For each of the
+three, it shows the account balances, the report total and the difference:
+
+| Balance Sheet account | Compared with |
+|---|---|
+| Accounts Receivable | the **A/R Aging** total |
+| Accounts Payable | the **A/P Aging** total |
+| Inventory asset accounts | the **Inventory Valuation** total |
+
+When a pair differs, **Transactions behind the difference** lists each transaction with what it put
+on the account, what the report holds for it, and the difference. Click one to see its lines. The
+usual cause is a journal entry made straight to Accounts Receivable or Accounts Payable: it changes
+the Balance Sheet, but it names no invoice or bill, so the aging report can't show it. Books
+imported as journal entries only (see the [Desktop Migration Wizard](desktop-migration.md)) show their
+receivables and payables here for the same reason. Two entries that cancel each other are listed
+even though the totals agree. A [currency revaluation](currency-revaluation.md) is listed on its
+date and marked as one: the aging report keeps invoices at their booked rate, and the revaluation
+reverses the next day, so there is nothing to fix.
+
+To fix one, void it and enter it as the document it stands for (an invoice, payment, credit memo,
+bill or vendor credit), or move the amount to the right account with a journal entry. If part of a
+difference can't be traced to a transaction, the check says how much; run **Verify ledger
+integrity** in **Accounting › Audit Log** (see [Ledger integrity](ledger-integrity.md)).
+
 ## See also
 
 - [Close a period](closing-the-books.md)

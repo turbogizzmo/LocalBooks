@@ -146,6 +146,7 @@ features![
     sheet_import,
     statements,
     tax_and_time,
+    tie_out,
     timesheet,
     two_step_computer,
     txf,

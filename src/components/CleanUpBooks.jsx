@@ -7,6 +7,7 @@ import { api, errorText, useLedgerQuery } from '../lib/api.js';
 import { centsToInput, formatCents, parseMoneyToCents } from '../lib/money.js';
 import { addDays, formatDate, periodRange, todayIso } from '../lib/dates.js';
 import DateBox from './DateBox.jsx';
+import CleanUpTieOut from './CleanUpTieOut.jsx';
 
 const TOOLS = [
   { id: 'credits', label: 'Unapplied credits' },
@@ -14,6 +15,7 @@ const TOOLS = [
   { id: 'write-off', label: 'Write off invoices' },
   { id: 'lists', label: 'List changes' },
   { id: 'inventory', label: 'Inventory vs. Balance Sheet' },
+  { id: 'tie-out', label: 'Subledgers vs. ledger' },
 ];
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -679,6 +681,7 @@ export default function CleanUpBooks({ accounts }) {
       {tool === 'write-off' && <WriteOff accounts={accounts} setNotice={setNotice} />}
       {tool === 'lists' && <ListChanges />}
       {tool === 'inventory' && <InventoryCompare />}
+      {tool === 'tie-out' && <CleanUpTieOut />}
     </div>
   );
 }
