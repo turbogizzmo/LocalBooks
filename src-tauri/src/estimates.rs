@@ -68,7 +68,10 @@ fn summary_select() -> String {
 }
 
 pub async fn list_estimates(pool: &SqlitePool) -> Result<Vec<EstimateSummary>, String> {
-    sqlx::query_as::<_, EstimateSummary>(sqlx::AssertSqlSafe(format!("{} ORDER BY e.estimate_number DESC", summary_select()))).fetch_all(pool).await.map_err(db_err)
+    sqlx::query_as::<_, EstimateSummary>(sqlx::AssertSqlSafe(format!("{} ORDER BY e.estimate_number DESC", summary_select())))
+        .fetch_all(pool)
+        .await
+        .map_err(db_err)
 }
 
 async fn get_estimate(pool: &SqlitePool, id: i64) -> Result<EstimateSummary, String> {

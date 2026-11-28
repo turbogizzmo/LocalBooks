@@ -193,7 +193,15 @@ pub async fn progress(pool: &SqlitePool, estimate_id: i64) -> Result<EstimatePro
     .fetch_all(&mut *conn)
     .await
     .map_err(db_err)?;
-    Ok(EstimateProgress { estimate_id, subtotal_cents: Cents(subtotal), invoiced_cents: Cents(invoiced), remaining_cents: Cents(remaining), lines, invoices, blocked })
+    Ok(EstimateProgress {
+        estimate_id,
+        subtotal_cents: Cents(subtotal),
+        invoiced_cents: Cents(invoiced),
+        remaining_cents: Cents(remaining),
+        lines,
+        invoices,
+        blocked,
+    })
 }
 
 /// Creates and posts an invoice for part of an estimate and records what it took, atomically.
@@ -374,12 +382,13 @@ pub(crate) async fn follow_replaced_invoice(tx: &mut Transaction<'_, Sqlite>, ol
     if old.is_empty() {
         return Ok(());
     }
-    let mut new_lines: Vec<(String, i64, Option<i64>, i64, i64)> =
-        sqlx::query_as("SELECT description, rate_cents, product_service_id, quantity_e4, amount_cents FROM invoice_items WHERE invoice_id = ?1 ORDER BY line_number")
-            .bind(new_invoice)
-            .fetch_all(&mut **tx)
-            .await
-            .map_err(db_err)?;
+    let mut new_lines: Vec<(String, i64, Option<i64>, i64, i64)> = sqlx::query_as(
+        "SELECT description, rate_cents, product_service_id, quantity_e4, amount_cents FROM invoice_items WHERE invoice_id = ?1 ORDER BY line_number",
+    )
+    .bind(new_invoice)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db_err)?;
     for (line_id, description, rate, product, quantity, taken) in old {
         let Some(at) = new_lines.iter().position(|n| n.0 == description && n.1 == rate && n.2 == product) else { continue };
         let (_, _, _, new_quantity, new_amount) = new_lines.remove(at);

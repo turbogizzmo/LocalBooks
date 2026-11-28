@@ -79,7 +79,10 @@ async fn an_estimate_is_invoiced_by_percentage_until_nothing_is_left() {
     assert_eq!(ar_balance(&pool).await, 333_000, "the invoice posted through the ledger");
     let after = progress(&pool, id).await.unwrap();
     assert_eq!(after.invoiced_cents, Cents(333_000));
-    assert_eq!(after.lines.iter().map(|l| (l.invoiced_qty_e4, l.remaining_qty_e4)).collect::<Vec<_>>(), vec![(3_000, 7_000), (24_000, 56_000), (9_000, 21_000)]);
+    assert_eq!(
+        after.lines.iter().map(|l| (l.invoiced_qty_e4, l.remaining_qty_e4)).collect::<Vec<_>>(),
+        vec![(3_000, 7_000), (24_000, 56_000), (9_000, 21_000)]
+    );
     assert_eq!(after.remaining_cents, Cents(700_000 + 70_000 + 6_999));
     assert_eq!(after.invoices.len(), 1);
     assert_eq!(state(&pool, id).await, ("PENDING".into(), "PARTLY".into()));
@@ -281,7 +284,12 @@ async fn thirds_of_a_line_finish_the_estimate() {
     // The 20.00 line is finished: its last part took the 0.0001 that would bill nothing alone.
     // The 9,000.00 line has 0.0001 left, worth 0.90, which is real money and stays to invoice.
     let nearly = progress(&pool, id).await.unwrap();
-    assert_eq!(nearly.lines.iter().map(|l| (l.remaining_qty_e4, l.remaining_cents)).collect::<Vec<_>>(), vec![(0, Cents::ZERO), (1, Cents(90))], "{:?}", nearly.lines);
+    assert_eq!(
+        nearly.lines.iter().map(|l| (l.remaining_qty_e4, l.remaining_cents)).collect::<Vec<_>>(),
+        vec![(0, Cents::ZERO), (1, Cents(90))],
+        "{:?}",
+        nearly.lines
+    );
     assert_eq!(state(&pool, id).await.1, "PARTLY");
     let last = create_progress_invoice(&pool, id, &percent(6, 1_000_000)).await.unwrap();
     assert_eq!((last.total_cents, last.item_count), (Cents(90), 1));
@@ -304,5 +312,12 @@ async fn thirds_of_a_line_finish_the_estimate() {
     let planned = invoice_input(&pool, third, &percent(8, 500_000)).await.unwrap();
     assert_eq!(planned.lines.iter().map(|l| l.quantity_e4).collect::<Vec<_>>(), vec![5_000, 40_000, 15_000]);
     assert_eq!(planned.customer_name, "Initech");
-    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM estimate_progress p JOIN estimate_lines l ON l.id = p.estimate_line_id WHERE l.estimate_id = ?1").bind(third).fetch_one(&pool).await.unwrap(), 0);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM estimate_progress p JOIN estimate_lines l ON l.id = p.estimate_line_id WHERE l.estimate_id = ?1")
+            .bind(third)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
 }

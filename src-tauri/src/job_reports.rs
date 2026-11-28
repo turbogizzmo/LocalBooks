@@ -1108,14 +1108,7 @@ async fn estimates_report(pool: &SqlitePool, report: &mut JobReport, customers: 
                     },
                 ]
             } else {
-                vec![
-                    json!(e.estimate_date),
-                    json!(e.estimate_number.to_string()),
-                    json!(status),
-                    json!(e.expiration_date),
-                    json!(e.memo),
-                    money(e.total_cents),
-                ]
+                vec![json!(e.estimate_date), json!(e.estimate_number.to_string()), json!(status), json!(e.expiration_date), json!(e.memo), money(e.total_cents)]
             };
             let mut r = row(RowKind::Detail, 1, cells);
             r.estimate_id = Some(e.id);

@@ -190,8 +190,14 @@ async fn progress_invoices_list_each_part_under_its_estimate() {
     );
     // Each part, oldest first, with its amount, its share of the estimate and its entry to open.
     let parts = &report.rows[at + 1..at + 3];
-    assert_eq!((parts[0].cells[4].clone(), parts[0].cells[5].clone(), parts[0].cells[6].clone()), (json!(300_000), json!(30.0), json!(first.invoice_number.to_string())));
-    assert_eq!((parts[1].cells[4].clone(), parts[1].cells[5].clone(), parts[1].cells[6].clone()), (json!(450_000), json!(45.0), json!(second.invoice_number.to_string())));
+    assert_eq!(
+        (parts[0].cells[4].clone(), parts[0].cells[5].clone(), parts[0].cells[6].clone()),
+        (json!(300_000), json!(30.0), json!(first.invoice_number.to_string()))
+    );
+    assert_eq!(
+        (parts[1].cells[4].clone(), parts[1].cells[5].clone(), parts[1].cells[6].clone()),
+        (json!(450_000), json!(45.0), json!(second.invoice_number.to_string()))
+    );
     assert_eq!((parts[0].journal_entry_id, parts[1].journal_entry_id), (first.journal_entry_id, second.journal_entry_id));
     assert_eq!((parts[0].depth, parts[0].estimate_id), (2, None));
     // The parts don't count twice in the totals.
