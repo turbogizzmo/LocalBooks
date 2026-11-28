@@ -45,7 +45,7 @@ export const REPORT_DESCRIPTIONS = Object.freeze({
   'item-est': 'Estimated against actual quantities and amounts for each item.',
   'pl-job': 'Profit and Loss with a column for each job.',
   'est-by-job': 'Every estimate, grouped by the job it is for.',
-  progress: 'How much of each estimate has been invoiced so far.',
+  progress: 'How much of each estimate has been invoiced so far, with each progress invoice under its estimate.',
   'mileage-vehicle': 'Miles driven and their value for each vehicle.',
   'mileage-vehicle-detail': 'Each trip logged for each vehicle.',
   'mileage-job': 'Miles driven for each job, and what can be billed.',

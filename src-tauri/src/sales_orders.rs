@@ -300,6 +300,9 @@ async fn write_from_estimate(tx: &mut Transaction<'_, Sqlite>, estimate_id: i64,
     if let Some(number) = ordered {
         return Err(format!("EST_ORDERED: this estimate is already sales order #{number}"));
     }
+    if crate::progress_invoicing::has_live(tx, estimate_id).await? {
+        return Err("EST_PROGRESS: this estimate is being invoiced in parts; invoice the rest with a progress invoice".into());
+    }
     type Line = (Option<i64>, String, i64, i64, i64, Option<i64>, bool, Option<i64>, i64);
     let rows: Vec<Line> = sqlx::query_as(
         "SELECT product_service_id, description, quantity_e4, rate_cents, income_account_id, class_id, is_taxable, percent_ppm, line_number

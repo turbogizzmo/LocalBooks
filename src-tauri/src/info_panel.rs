@@ -43,7 +43,7 @@ pub async fn party_summary(pool: &SqlitePool, kind: &str, id: i64) -> Result<Par
             let estimates: Vec<_> = crate::estimates::list_estimates(pool)
                 .await?
                 .into_iter()
-                .filter(|e| e.customer_name == customer.name && matches!(e.status.as_str(), "PENDING" | "ACCEPTED") && e.converted_to_invoice_id.is_none())
+                .filter(|e| e.customer_name == customer.name && matches!(e.status.as_str(), "PENDING" | "ACCEPTED") && e.converted_to_invoice_id.is_none() && e.progress != "FULLY")
                 .collect();
             let costs = crate::billable_costs::list_unbilled(pool, Some(id)).await?;
             let trips = crate::mileage::list_unbilled_trips(pool, Some(id)).await?;

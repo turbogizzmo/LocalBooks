@@ -51,7 +51,7 @@ const TITLES = {
 
 const FOOTERS = {
   estimatesByJob: 'click an estimate to open Estimates',
-  progressInvoices: 'Invoiced is the invoice an estimate became · click a row to open its invoice',
+  progressInvoices: 'Invoiced is the invoice an estimate became, or its progress invoices, each listed under it · click a row to open its invoice',
 };
 const ACTUALS = 'Accrual basis · revenue is income less credit memos; cost is expense and cost of goods sold charged to the customer or job · time isn’t costed';
 const ESTIMATES = 'Estimates carry no cost, so only revenue is compared · rejected estimates are left out';

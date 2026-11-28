@@ -207,9 +207,9 @@ Units of measure aren't in Tillhouse: each item has one unit. See [Track invento
 | **Estimate numbers** | ✓ Always | Each estimate takes the next number, so no two share one. |
 | **Job status names** | Pending, Awarded, In progress, Closed, Not awarded | How each of the five job statuses reads on jobs and in the customer list. Rename them to suit your work. |
 
-Progress invoicing (invoicing an estimate in parts) isn't available yet: an estimate becomes one
-invoice, which you can change before saving. See
-[Sales receipts and estimates](sales-receipts-and-estimates.md).
+Progress invoicing (invoicing an estimate in parts) needs no preference: choose **Progress
+invoice…** on any open estimate. See
+[Invoice an estimate in parts](sales-receipts-and-estimates.md#invoice-an-estimate-in-parts-progress-invoicing).
 
 ## Multiple Currencies
 

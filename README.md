@@ -305,7 +305,7 @@ under [`docs/guide/`](docs/guide/README.md).
 | Deposits & transfers | Banking › Deposits & Transfers | Bank deposits from Undeposited Funds, transfers between accounts, Pay Down Credit Card | [guide](docs/guide/deposits-and-transfers.md) |
 | Desktop Migration Wizard | Settings › Import & Migration; File › Utilities › Import / Convert… | `.qbw`, QuickBooks for Mac 2012, IIF, QIF, QuickBooks report, QuickBooks Online Export data archive and GnuCash import, and lists, transactions or journal entries from a spreadsheet you laid out, through a staging sandbox; payroll posted from a payroll service's journal export | [guide](docs/guide/desktop-migration.md) |
 | Export from installed QuickBooks (Preview) | Settings › Import & Migration › step 1 | Asks a running QuickBooks Desktop (Mac or Windows) for its lists and Journal, read-only | [guide](docs/guide/desktop-migration.md#quickbooks-still-installed-let-tillhouse-export-it) |
-| Estimates | Sales › Estimates | Non-posting quotes, converted to an invoice in one step | [guide](docs/guide/sales-receipts-and-estimates.md) |
+| Estimates | Sales › Estimates | Non-posting quotes, converted to an invoice in one step or invoiced in parts (progress invoicing, by percentage or by line) | [guide](docs/guide/sales-receipts-and-estimates.md) |
 | Sales orders | Sales › Sales Orders | Non-posting orders invoiced whole or in parts, made from estimates, printed and emailed; backorders, Open Sales Orders by Customer and by Item, Pending Sales | [guide](docs/guide/sales-orders.md) |
 | Expenses & checks | Expenses › Expenses & Checks | Split expenses and checks with auto-numbering | [guide](docs/guide/expenses-and-checks.md) |
 | Finance charges | Sales › Assess Finance Charges | Interest on overdue invoices (rate, minimum, grace days), in integer cents | [guide](docs/guide/customer-payments.md) |
@@ -662,9 +662,9 @@ error messages, sync windows, duplicate-free re-syncs, and reconnecting on anoth
   QuickBooks Desktop company file come in with it, and a payroll service's journal export can be
   posted (see [Payroll from a payroll service](docs/guide/desktop-migration.md#payroll-from-a-payroll-service)).
 - **Job costing** doesn't cost time: time activities have a billing rate but no cost rate. Estimates
-  have no cost column, so estimates vs. actuals compare revenue. An estimate becomes a single
-  invoice; to bill it in parts, turn it into a sales order and invoice the order in parts. There
-  is no invoicing an estimate by percentage yet (gap C3).
+  have no cost column, so estimates vs. actuals compare revenue. An estimate with a discount or a
+  percent charge can't be invoiced in parts (progress invoicing); it is invoiced whole or through
+  a sales order.
 - **Mileage billing** makes a new invoice for the trips you choose; trips can't be added to an
   invoice you're already writing. Mileage rates aren't built in: enter the official rate yourself.
 - **Sales tax** is one rate per invoice or receipt. A combined rate adds up several agencies'

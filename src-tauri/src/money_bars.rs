@@ -94,7 +94,7 @@ pub async fn sales_segments(pool: &SqlitePool) -> Result<Vec<BarSegment>, String
     let estimates: Vec<BarItem> = crate::estimates::list_estimates(pool)
         .await?
         .into_iter()
-        .filter(|e| matches!(e.status.as_str(), "PENDING" | "ACCEPTED") && e.converted_to_invoice_id.is_none())
+        .filter(|e| matches!(e.status.as_str(), "PENDING" | "ACCEPTED") && e.converted_to_invoice_id.is_none() && e.progress != "FULLY")
         .map(|e| BarItem {
             kind: "ESTIMATE",
             id: e.id,

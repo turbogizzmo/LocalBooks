@@ -199,9 +199,17 @@ export const topics = [
   {
     id: 'estimate', area: 'sales', views: ['sales/estimates'],
     title: 'Quote a customer with an estimate',
-    body: 'Create an estimate the same way as an invoice; it does not affect your books. When the customer agrees, Edit as invoice loads its lines into the invoice form to review before posting, and the estimate is marked converted when the invoice posts.',
+    body: 'Create an estimate the same way as an invoice; it does not affect your books. When the customer agrees, Edit as invoice loads its lines into the invoice form to review before posting, and the estimate is marked converted when the invoice posts. To bill it in stages instead, choose Progress invoice… (see “Invoice an estimate in parts”).',
     keywords: 'quote proposal bid estimate convert accept',
     go: { label: 'New estimate', view: 'sales/estimates', action: 'estimate' },
+    guide: 'sales-receipts-and-estimates',
+  },
+  {
+    id: 'progress-invoice', area: 'sales', views: ['sales/estimates', 'sales/invoices'],
+    title: 'Invoice an estimate in parts (progress invoicing)',
+    body: 'On an open estimate, choose Progress invoice…. Pick a percentage of the estimate (every line is invoiced for that share of its quantity; 30, then 50, then 20 invoices all of it) or By line (a quantity for each line you are billing now). The table shows what each line has had invoiced, what is left and what this invoice will bill. Create invoice posts an ordinary invoice and the estimate shows partly invoiced until nothing is left. Voiding a progress invoice gives its part back to the estimate. Reports › Jobs › Progress Invoices vs. Estimates lists each invoice under its estimate. An estimate with a discount or a percent charge cannot be invoiced in parts; invoice it whole or make it a sales order.',
+    keywords: 'progress invoice invoicing partial part stage milestone deposit percentage percent estimate remainder by line',
+    go: { label: 'Go to Estimates', view: 'sales/estimates' },
     guide: 'sales-receipts-and-estimates',
   },
   {
