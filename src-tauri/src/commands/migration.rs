@@ -145,7 +145,8 @@ pub async fn ingest_raw_qbw(app: AppHandle, db: State<'_, Db>, file_path: String
 
 /// Reads QuickBooks report exports (a Journal or General Ledger, and any of the Account Listing,
 /// contact lists and Item List, as .csv or .xlsx) into one new staging batch, named after the
-/// report. Nothing is posted to the ledger.
+/// report. A .zip is QuickBooks Online's Export data archive: its workbooks are read the same way
+/// (`export_archive`). Nothing is posted to the ledger.
 #[tauri::command]
 pub async fn ingest_report_exports(app: AppHandle, db: State<'_, Db>, file_paths: Vec<String>) -> Result<IngestResult, String> {
     if file_paths.is_empty() {
@@ -155,18 +156,34 @@ pub async fn ingest_report_exports(app: AppHandle, db: State<'_, Db>, file_paths
         let _ = app.emit(QBW_PROGRESS, qbw_import::Progress { stage: "Reading file", done, total });
     };
     let mut files = Vec::with_capacity(file_paths.len());
+    // The chosen file each entry of `files` came from, and what an archive said about its contents.
+    let mut origins: Vec<usize> = Vec::with_capacity(file_paths.len());
+    let mut notes: Vec<String> = Vec::new();
     let mut file_size = 0;
     for (n, p) in file_paths.iter().enumerate() {
         let path = PathBuf::from(p);
         let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-        if !report_import::EXTENSIONS.contains(&ext.as_str()) {
-            return Err(format!("REPORT_BAD_EXTENSION: {} is not a report export: choose .csv or .xlsx files", path.display()));
+        if ext != "zip" && !report_import::EXTENSIONS.contains(&ext.as_str()) {
+            return Err(format!(
+                "REPORT_BAD_EXTENSION: {} is not a report export: choose .csv or .xlsx files, or the .zip from QuickBooks Online's Export data",
+                path.display()
+            ));
         }
         progress(n as u64, file_paths.len() as u64 + 1);
         let bytes = std::fs::read(&path).map_err(|e| format!("QBW_UNREADABLE: {}: {e}", path.display()))?;
         file_size += bytes.len() as i64;
         let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone());
-        files.push((name, bytes));
+        if ext == "zip" {
+            let unpacked = tauri::async_runtime::spawn_blocking(move || crate::export_archive::unpack(&name, &bytes))
+                .await
+                .map_err(|e| format!("QBW_PARSE_FAILED: the archive could not be read ({e})"))??;
+            origins.extend(std::iter::repeat_n(n, unpacked.files.len()));
+            files.extend(unpacked.files);
+            notes.extend(unpacked.notes);
+        } else {
+            origins.push(n);
+            files.push((name, bytes));
+        }
     }
     let read = tauri::async_runtime::spawn_blocking(move || report_import::read_files(&files))
         .await
@@ -184,9 +201,12 @@ pub async fn ingest_report_exports(app: AppHandle, db: State<'_, Db>, file_paths
     }
     let pool = db.pool().await;
     let _ = app.emit(QBW_PROGRESS, qbw_import::Progress { stage: "Staging rows", done: 0, total: 1 });
-    let batch_id = qbw_ledger_import::stage(&pool, Path::new(&file_paths[read.main]), file_size, ledger).await?;
+    let batch_id = qbw_ledger_import::stage(&pool, Path::new(&file_paths[origins[read.main]]), file_size, ledger).await?;
     let _ = app.emit(QBW_PROGRESS, qbw_import::Progress { stage: "Staging rows", done: 1, total: 1 });
-    Ok(IngestResult::Ledger { batch: qbw_ledger_import::batch_summary(&pool, batch_id).await?, sources: read.sources })
+    // An archive's Balance sheet reaches the reader as an account listing; say what it really was.
+    let mut sources: Vec<String> = read.sources.into_iter().filter(|s| !s.contains(" (account types and balances).csv: ")).collect();
+    sources.extend(notes);
+    Ok(IngestResult::Ledger { batch: qbw_ledger_import::batch_summary(&pool, batch_id).await?, sources })
 }
 
 #[tauri::command]

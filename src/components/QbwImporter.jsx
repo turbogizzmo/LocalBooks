@@ -16,8 +16,8 @@ import { ACCOUNT_TYPE_NAMES } from '../lib/accountTypes.js';
 import DateBox from './DateBox.jsx';
 
 export const QBW_PROGRESS = 'qbw-import-progress';
-/** QuickBooks report exports: several can be read together (a report and its lists). */
-const REPORT_EXTENSIONS = ['csv', 'xlsx', 'xls'];
+/** QuickBooks report exports: several can be read together (a report and its lists). A .zip is QuickBooks Online's Export data archive of report workbooks. */
+const REPORT_EXTENSIONS = ['csv', 'xlsx', 'xls', 'zip'];
 /** QuickBooks for Mac company files: `.qb` and the year. 2010–2012 are read; later ones are encrypted and refused with the steps to export. */
 const MAC_EXTENSIONS = Array.from({ length: 2024 - 2005 + 1 }, (_, i) => `qb${2005 + i}`);
 const EXTENSIONS = ['qbw', 'qbb', 'qbm', ...MAC_EXTENSIONS, 'iif', 'qif', 'gnucash', 'gnc', ...REPORT_EXTENSIONS];
@@ -129,7 +129,7 @@ function ChooseFile({ busy, onFile }) {
     const picked = await open({
       multiple: true,
       directory: false,
-      filters: [{ name: 'Company file, backup, export or book (.qbw, .qbb, .qb2012, .iif, .qif, .gnucash, .csv, .xlsx)', extensions: EXTENSIONS.flatMap((ext) => [ext, ext.toUpperCase()]) }],
+      filters: [{ name: 'Company file, backup, export or book (.qbw, .qbb, .qb2012, .iif, .qif, .gnucash, .csv, .xlsx, .zip)', extensions: EXTENSIONS.flatMap((ext) => [ext, ext.toUpperCase()]) }],
     });
     const paths = typeof picked === 'string' ? [picked] : picked;
     if (paths?.length) onFile(paths);
@@ -147,8 +147,8 @@ function ChooseFile({ busy, onFile }) {
         </button>
         <div className="text-xs text-qb-ink-muted">
           A QuickBooks .qbw company file or .qbb backup, a QuickBooks for Mac 2012 or earlier company file (.qb2012), a QuickBooks .iif export, a Quicken .qif export, a GnuCash .gnucash book, or QuickBooks reports exported to .csv or
-          .xlsx: a Journal or General Ledger, with the Account Listing, contact lists and Item List if you have them (choose them together). You can
-          also drag files here. They are only read, never changed, and nothing is added to your books yet.
+          .xlsx: a Journal or General Ledger, with the Account Listing, contact lists and Item List if you have them (choose them together). From QuickBooks Online, choose the
+          .zip its Export data tool makes. You can also drag files here. They are only read, never changed, and nothing is added to your books yet.
         </div>
       </div>
     </div>
@@ -1145,7 +1145,7 @@ export default function QbwImporter({ accounts }) {
       if (!exts.every((e) => EXTENSIONS.includes(e))) {
         setNotice({
           kind: 'error',
-          text: 'Choose a .qbw company file, a .qbb backup, a QuickBooks for Mac company file (.qb2012), an .iif or .qif export, a .gnucash book, or QuickBooks reports exported to .csv or .xlsx.',
+          text: 'Choose a .qbw company file, a .qbb backup, a QuickBooks for Mac company file (.qb2012), an .iif or .qif export, a .gnucash book, QuickBooks reports exported to .csv or .xlsx, or the .zip from QuickBooks Online’s Export data.',
         });
         return;
       }

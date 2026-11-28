@@ -46,6 +46,7 @@ mod email_log;
 mod envelopes;
 mod estimates;
 mod expenses;
+mod export_archive;
 mod export_engine;
 mod file_cipher;
 mod file_menu;

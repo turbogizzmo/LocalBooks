@@ -283,6 +283,14 @@ export const topics = [
     guide: 'desktop-migration',
   },
   {
+    id: 'online-export-archive', area: 'company', views: ['settings/import'],
+    title: 'Import from QuickBooks Online (the Export data .zip)',
+    body: 'In QuickBooks Online, choose Settings › Export data, set the date range to All dates, leave Journal, Balance sheet, Customers and Vendors switched on, and click Export to Excel. In step 1 of the Desktop Migration Wizard, choose the .zip it downloads, without unzipping it. Tillhouse reads the Journal for the transactions and the lists for contacts, takes each account’s type from the Balance sheet, and in step 2 lists any account whose imported total differs from its Balance sheet balance. Step 1 names each file in the archive and whether it was used or skipped. A full import makes invoices, bills and payments; the archive does not say which invoice a payment paid, so payments go to the oldest open invoices.',
+    keywords: 'quickbooks online qbo export data zip archive journal balance sheet customers vendors suppliers move migrate import cloud',
+    go: { label: 'Go to the Desktop Migration Wizard', view: 'settings/import' },
+    guide: 'desktop-migration',
+  },
+  {
     id: 'sheet-import', area: 'company', views: ['settings/import'],
     title: 'Import from a spreadsheet: lists, transactions or journal entries',
     body: 'Under step 1 of the Desktop Migration Wizard, open "From a spreadsheet you laid out", choose what the sheet holds (customers, vendors, invoices, sales receipts, credit memos, deposits, bills, bill credits, checks, credit card charges or credits, customer or bill payments, or journal entries), and choose the .csv or Excel file (or download the template first). Match each field to a column, then click Check the rows: every row that would fail is listed with its row number, and nothing is staged until there are none. Continue to the review, which works like any other import. Rows with the same number become one transaction, a line per row; a journal entry\'s debits must equal its credits. Invoices and sales receipts take a Sales tax and a Discount for the whole document. A payments sheet names the invoice or bill each row pays; its rows are checked against your books, and Post payments records them all at once, or nothing.',

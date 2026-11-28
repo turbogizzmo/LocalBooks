@@ -66,7 +66,7 @@ const DETAIL_TYPE: &[&str] = &["detailtype"];
 const BALANCE: &[&str] = &["balancetotal", "balance", "totalbalance", "quickbooksbalance"];
 const STATUS: &[&str] = &["activestatus", "status"];
 const CUSTOMER: &[&str] = &["customer", "customername", "customerfullname", "customerjob", "customerdisplayname"];
-const VENDOR: &[&str] = &["vendor", "vendorname", "vendorfullname", "vendordisplayname"];
+const VENDOR: &[&str] = &["vendor", "vendorname", "vendorfullname", "vendordisplayname", "supplier", "suppliername", "supplierfullname", "supplierdisplayname"];
 const ITEM: &[&str] = &["item", "itemname", "productservice", "productservicename", "productservicefullname"];
 const COMPANY: &[&str] = &["company", "companyname"];
 const EMAIL: &[&str] = &["mainemail", "email", "emailaddress"];
@@ -272,6 +272,12 @@ fn table(file: &str, bytes: &[u8]) -> Result<Table, String> {
              Journal or General Ledger (Date, Account or Split, Debit, Credit), an Account Listing (Account, Type), a customer or vendor contact list or an item list"
         ),
     })
+}
+
+/// What a file would be read as (`Journal`, `General Ledger`, `Customer list`, …), or why it is
+/// not a report or list this reader takes.
+pub(crate) fn kind_of(file: &str, bytes: &[u8]) -> Result<&'static str, String> {
+    table(file, bytes).map(|t| t.kind.label())
 }
 
 /// An account path as QuickBooks Desktop writes it with account numbers on (`6100 · Utilities:6110
@@ -947,4 +953,4 @@ fn read_items(t: &Table, accounts: &mut Accounts, items: &mut Vec<SourceItem>) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
