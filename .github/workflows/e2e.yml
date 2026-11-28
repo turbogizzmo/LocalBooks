@@ -49,8 +49,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.platform }}
+        # `platform` names the check ("E2E (ubuntu-latest)" is a required check); `runner` is the
+        # image it runs on. Linux is pinned to Ubuntu 24.04: `ubuntu-latest` moved to 26.04, which
+        # has no `webkit2gtk-driver` package, so the dependency step failed on every pull request.
+        include:
+          - platform: windows-latest
+            runner: windows-latest
+          - platform: ubuntu-latest
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - name: Checkout
