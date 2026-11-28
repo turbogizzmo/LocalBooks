@@ -117,11 +117,16 @@ pub(crate) fn balance_sheet_accounts(grid: &[Vec<String>]) -> Option<Vec<SheetAc
     let mut stack: Vec<Group> = Vec::new();
     let mut accounts = Vec::new();
     for (label, amount) in rows {
+        // A `Total <name>` row closes the open group of that name. With no such group open, it is
+        // an account that happens to be called "Total …" and is read like any other.
         if let Some(name) = label.to_lowercase().strip_prefix("total ").map(key) {
             if let Some(at) = stack.iter().rposition(|g| key(&g.label) == name) {
                 stack.truncate(at);
+                continue;
             }
-            continue;
+            if amount.is_none() || section(&label["total ".len()..]).is_some() {
+                continue;
+            }
         }
         let kind = stack.iter().rev().find_map(|g| g.kind);
         let innermost_same = stack.last().is_some_and(|g| key(&g.label) == key(label));
@@ -201,6 +206,9 @@ pub fn unpack(archive_name: &str, bytes: &[u8]) -> Result<Unpacked, String> {
             Err(why) => {
                 let sheet = report_import::grids(&name, &data).ok().and_then(|grids| grids.iter().find_map(|g| balance_sheet_accounts(g)));
                 match sheet {
+                    Some(accounts) if accounts.is_empty() => {
+                        out.notes.push(format!("{name}: Balance sheet, but none of its section headings were recognised, so it was not used"));
+                    }
                     Some(accounts) if out.balance_sheet.is_none() => {
                         let checked = accounts.iter().filter(|a| a.balance_cents.is_some()).count();
                         let listing_name = format!("{name} (account types and balances).csv");

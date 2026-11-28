@@ -192,6 +192,26 @@ fn a_balance_sheet_gives_account_types_paths_and_balances() {
             ("Retained Earnings", "Equity", None),
         ]
     );
+    // An account that is itself called "Total …" is an account, not the end of a group.
+    let mut named_total = rows.clone();
+    named_total.insert(21, vec!["Total Rewards Card".into(), "450.00".into()]);
+    let with_total = balance_sheet_accounts(&named_total).unwrap();
+    assert!(with_total.iter().any(|a| (a.path.as_str(), a.kind, a.balance_cents) == ("Total Rewards Card", "Credit Card", Some(45_000))), "{with_total:?}");
+    assert_eq!(with_total.len(), accounts.len() + 1);
+
+    // The listing made from it reads back through the report reader with each balance on its own
+    // side: a card in credit (negative on the sheet) is a debit balance, equity a credit balance.
+    let read = crate::report_import::read_files(&[("sheet.csv".into(), listing(&accounts).unwrap())]).unwrap();
+    let stored = |name: &str| read.ledger.accounts.iter().find(|a| a.full_name == name).and_then(|a| a.stored_balance_cents);
+    assert_eq!((stored("Checking"), stored("Studio Card"), stored("Owner's Equity"), stored("Retained Earnings")), (Some(-522_000), Some(-4_510), Some(900_000), None));
+
+    // A sheet whose sections aren't recognised gives no accounts.
+    let mut other_words = rows.clone();
+    for row in &mut other_words {
+        row[0] = row[0].replace("Bank Accounts", "Cash at bank").replace("Fixed Assets", "Tangible assets").replace("Credit Cards", "Creditors").replace("Equity", "Capital");
+    }
+    assert_eq!(balance_sheet_accounts(&other_words).unwrap(), Vec::new());
+
     // A Profit and Loss has the same columns but is not a Balance sheet.
     let mut not_one = rows.clone();
     not_one[1][0] = "Profit and Loss".into();
