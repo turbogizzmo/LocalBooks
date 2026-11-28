@@ -1479,7 +1479,8 @@ fn source_format(path: &str) -> &'static str {
     match std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).as_deref() {
         Some("iif") => "IIF",
         Some("qif") => "QIF",
-        Some("csv" | "xlsx" | "xls") => "REPORT",
+        // A .zip is QuickBooks Online's Export data archive: a set of report workbooks.
+        Some("csv" | "xlsx" | "xls" | "zip") => "REPORT",
         Some("gnucash" | "gnc") => "GNUCASH",
         Some("qbxml") => "QBXML",
         _ if crate::qbmac_import::is_mac_path(std::path::Path::new(path)) => "QBMAC",

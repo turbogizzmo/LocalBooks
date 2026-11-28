@@ -212,7 +212,10 @@ Without a readable company file, the wizard also takes **QuickBooks report expor
 Ledger, with the Account Listing, contact lists and Item List chosen together. `report_import.rs`
 finds each report by its column headings, skips title, total and footer rows, and hands the
 transactions to the same resolver as the IIF reader. An expired QuickBooks Desktop for Mac can
-still run these reports in view-only mode. See
+still run these reports in view-only mode. The `.zip` that QuickBooks Online's **Export data**
+makes is read as it is (`export_archive.rs`): its Journal and contact lists go through the same
+reader, and its Balance sheet gives the account types and the balances the import is checked
+against. See
 [docs/guide/desktop-migration.md](docs/guide/desktop-migration.md#import-quickbooks-reports).
 
 **Export from an installed QuickBooks (Preview).** When QuickBooks Desktop still runs on the same
@@ -300,7 +303,7 @@ under [`docs/guide/`](docs/guide/README.md).
 | Other Names | Expenses › Other Names | People and businesses who are neither customers nor vendors, such as an owner taking a draw | [guide](docs/guide/customers-and-products.md#other-names) |
 | Dashboard | Dashboard | Home: a map of the everyday work with waiting counts, banking and company shortcuts, account balances. Insights: assets vs. liabilities (12 months), live trial balance, A/R aging | [guide](docs/guide/getting-started.md#start-from-the-home-page) |
 | Deposits & transfers | Banking › Deposits & Transfers | Bank deposits from Undeposited Funds, transfers between accounts, Pay Down Credit Card | [guide](docs/guide/deposits-and-transfers.md) |
-| Desktop Migration Wizard | Settings › Import & Migration; File › Utilities › Import / Convert… | `.qbw`, QuickBooks for Mac 2012, IIF, QIF, QuickBooks report and GnuCash import, and lists, transactions or journal entries from a spreadsheet you laid out, through a staging sandbox; payroll posted from a payroll service's journal export | [guide](docs/guide/desktop-migration.md) |
+| Desktop Migration Wizard | Settings › Import & Migration; File › Utilities › Import / Convert… | `.qbw`, QuickBooks for Mac 2012, IIF, QIF, QuickBooks report, QuickBooks Online Export data archive and GnuCash import, and lists, transactions or journal entries from a spreadsheet you laid out, through a staging sandbox; payroll posted from a payroll service's journal export | [guide](docs/guide/desktop-migration.md) |
 | Export from installed QuickBooks (Preview) | Settings › Import & Migration › step 1 | Asks a running QuickBooks Desktop (Mac or Windows) for its lists and Journal, read-only | [guide](docs/guide/desktop-migration.md#quickbooks-still-installed-let-tillhouse-export-it) |
 | Estimates | Sales › Estimates | Non-posting quotes, converted to an invoice in one step | [guide](docs/guide/sales-receipts-and-estimates.md) |
 | Sales orders | Sales › Sales Orders | Non-posting orders invoiced whole or in parts, made from estimates, printed and emailed; backorders, Open Sales Orders by Customer and by Item, Pending Sales | [guide](docs/guide/sales-orders.md) |
@@ -694,7 +697,9 @@ error messages, sync windows, duplicate-free re-syncs, and reconnecting on anoth
   lines are grouped by date, type and number until they balance. A General Ledger's lines are
   paired back into transactions through its Split column; lines that can't be paired are listed,
   not posted. Item quantities and sales tax codes on transaction lines are not read; a Class
-  column, when the report has one, is kept.
+  column, when the report has one, is kept. QuickBooks Online's Export data archive holds the same
+  reports, so the same limits apply; its Balance sheet is used to check balances, except Retained
+  Earnings and Net Income, which that report works out.
 - **Export from an installed QuickBooks** is a Preview: it has not been tried against a running
   QuickBooks on either platform. On a Mac it needs the Journal report open in front, and older
   QuickBooks for Mac versions may lack the AppleScript commands; on Windows it needs Intuit's free

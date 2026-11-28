@@ -439,13 +439,13 @@ fn excel_serial_dates_and_text_dates() {
 
 /// A workbook with one sheet of the given rows: numbers are written as numbers, text as inline
 /// strings, and `Date(serial)` as a number in a date format (as QuickBooks writes dates).
-enum X {
+pub(crate) enum X {
     T(&'static str),
     N(&'static str),
     Date(u32),
 }
 
-fn workbook(rows: &[Vec<Option<X>>]) -> Vec<u8> {
+pub(crate) fn workbook(rows: &[Vec<Option<X>>]) -> Vec<u8> {
     use std::io::Write;
     let mut sheet =
         String::from(r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#);

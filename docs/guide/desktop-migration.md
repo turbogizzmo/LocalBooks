@@ -15,6 +15,7 @@ The wizard brings in books from:
 - QuickBooks **report exports** (`.csv` or `.xlsx`) from QuickBooks Desktop for Windows or Mac, or
   QuickBooks Online: the Journal (or General Ledger), with the Account Listing, contact lists and
   Item List
+- the **`.zip` that QuickBooks Online's Export data makes** (see [QuickBooks Online](#quickbooks-online))
 - a **GnuCash book** (`.gnucash`), saved as XML or SQLite (see **From GnuCash** below)
 - a **spreadsheet you laid out yourself** (`.csv`, `.xlsx`, `.xls` or `.ods`) of customers, vendors,
   sales and purchase transactions or journal entries (see [From a spreadsheet you laid out](#from-a-spreadsheet-you-laid-out) below)
@@ -246,6 +247,36 @@ Only the Journal is needed; the lists add detail. Lists can also be imported on 
    **Vendor Contact List** and **Item List**.
 
 ### QuickBooks Online
+
+**The quick way: Export data.** QuickBooks Online can export its main reports and lists in one
+step, as a `.zip` of Excel workbooks, and Tillhouse reads that `.zip` as it is:
+
+1. In QuickBooks Online, click the gear (**Settings**) and choose **Export data**.
+2. On the **Reports** tab, set the date range to **All dates**. Leave **Journal** and **Balance
+   sheet** switched on.
+3. On the **Lists** tab, leave **Customers** and **Vendors** (or **Suppliers**) switched on.
+4. Click **Export to Excel**, and choose the downloaded `.zip` in step 1 of the wizard. Don't unzip it.
+
+What Tillhouse does with the archive:
+
+- The **Journal** gives every transaction, as below. If the archive also has the **General
+  ledger**, it is left out, because it holds the same transactions.
+- **Customers** and **Vendors** fill the contact lists.
+- The **Balance sheet** does two jobs. Each account gets its type from the section it is listed
+  under (Bank Accounts, Accounts Receivable, Credit Cards and so on), and step 2 compares each
+  account's imported total with its Balance sheet balance and lists any that differ. Retained
+  Earnings and Net Income are worked out by the report, so they aren't compared. If the date range
+  wasn't **All dates**, expect differences: the Journal then lacks the earlier transactions.
+- **Profit and loss**, **Trial balance** and **Employees** aren't needed and are skipped. Step 1
+  names each file and what was done with it.
+- Choose **Full import** to get invoices, bills and payments as documents. Nothing in the archive
+  says which invoice a payment paid, so payments go to the customer's oldest open invoices and bill
+  payments to the vendor's oldest open bills; check any customer who pays out of order.
+
+The archive has no item list and no account list for income and expense accounts. To bring those
+in too, export them one by one as described next and choose them together with the `.zip`.
+
+**One report at a time:**
 
 1. Go to **Reports**, search for **Journal** and open it.
 2. Set **Report period** to **All Dates**.

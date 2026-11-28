@@ -12,6 +12,12 @@ becomes its release notes on GitHub and in the app's update window (see
   the inventory accounts beside the Inventory Valuation total. When a pair differs, it lists the
   transactions behind the difference, usually a journal entry made straight to one of those
   accounts. The check only reads your books; it changes nothing.
+- **Import from QuickBooks Online in one file.** QuickBooks Online's **Settings › Export data**
+  downloads a `.zip` of its reports and lists. Choose that `.zip` in the Desktop Migration Wizard
+  and Tillhouse reads the Journal and the customer and vendor lists from it, takes each account's
+  type from the Balance sheet, and lists any account whose imported total differs from its
+  Balance sheet balance. A full import makes invoices, bills and payments. The export doesn't say
+  which invoice a payment paid, so payments still go to the oldest open invoices.
 - **Daily backups now cover every company.** The automatic backup used to run only when Tillhouse
   started, so a company you opened afterwards, or one that asks for a password, was never backed
   up automatically. It now also runs when a company opens and when you sign in. Each company is
