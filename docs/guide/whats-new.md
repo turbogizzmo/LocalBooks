@@ -4,6 +4,18 @@ The newest changes first, in plain words, with a link to the steps for each. Til
 new version when it starts (or check in **Settings › Updates**). The full list, including fixes, is in
 the [release notes](https://github.com/turbogizzmo/LocalBooks/blob/main/CHANGELOG.md).
 
+## 0.17.0
+
+- **Invoice an estimate in parts (progress invoicing)**: bill a percentage of an estimate, or a
+  quantity of each line, in as many invoices as the job needs. Tillhouse tracks what is left.
+  [Invoice an estimate in parts](sales-receipts-and-estimates.md#invoice-an-estimate-in-parts-progress-invoicing)
+- **Check that receivables, payables and inventory agree with the Balance Sheet**: Clean Up Books
+  has a new **Subledgers vs. ledger** tool that lists the transactions behind any difference.
+  [Check that the subledgers agree with the ledger](cleaning-up-books.md#check-that-the-subledgers-agree-with-the-ledger)
+- **Import from QuickBooks Online in one file**: choose the `.zip` its **Export data** tool
+  downloads, without unzipping it. [QuickBooks Online](desktop-migration.md#quickbooks-online)
+- **Daily backups cover every company**, not only the one open when Tillhouse starts.
+
 ## 0.16.3
 
 - **Bill freight and other charges on to a job**: a charge line on a bill, check or expense can

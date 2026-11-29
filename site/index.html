@@ -401,12 +401,17 @@
       <div class="wrap">
         <header>
           <span class="eyebrow">For testers</span>
-          <h2>What’s new to test in 0.16</h2>
+          <h2>What’s new to test in 0.17</h2>
           <p class="lead">Testing on a copy of your books? Back up first in <strong>Settings › File &amp; Data Controls</strong>. For a structured run, work through the <a href="https://github.com/turbogizzmo/LocalBooks/blob/main/docs/testing/edge-cases.md">edge-case checklist</a>; the <a href="https://github.com/turbogizzmo/LocalBooks/blob/main/CHANGELOG.md">changelog</a> has everything that changed.</p>
         </header>
         <div class="two">
           <div class="card">
 <ul class="facts">
+          <li><strong>New in 0.17.0: Progress invoicing</strong>: make an estimate, choose <strong>Progress invoice…</strong>, and bill 30% of it, then the rest. Check <strong>Reports › Jobs › Progress Invoices vs. Estimates</strong> lists each invoice.</li>
+          <li><strong>New in 0.17.0: Subledgers vs. ledger</strong>: in <strong>Accounting › Clean Up Books</strong>, check that Accounts Receivable, Accounts Payable and inventory agree with their reports. On imported books, see whether it lists journal entries made straight to those accounts.</li>
+          <li><strong>New in 0.17.0: QuickBooks Online in one file</strong>: in QuickBooks Online choose <strong>Settings › Export data</strong> (dates: All dates) and import the <code>.zip</code> as it is. Tell us if step 2 lists balances that differ.</li>
+            </ul>
+<details><summary>Still worth testing from earlier versions (54)</summary><ul class="facts">
           <li><strong>New in 0.16.3: Freight billed to a job</strong>: enter a bill with a freight charge line, pick a Customer:Job and tick Bill?, then add it to that customer’s invoice from <strong>Add billable costs…</strong>.</li>
           <li><strong>New in 0.16.3: QuickBooks file import</strong>: re-import a QuickBooks Desktop file you tried before and check more transactions and quantities come in.</li>
           <li><strong>New in 0.16.2: Dashboard › Insights</strong>: open it in a full-size window and check the chart, the trial balance and reminders all fit, and the A/R aging matches your open invoices.</li>
@@ -416,8 +421,6 @@
           <li><strong>New in 0.16.0: Touch ID or Windows Hello (optional)</strong>: with two-step sign-in on, add this computer in <strong>Settings › Users &amp; Passwords</strong> and sign in again.</li>
           <li><strong>New in 0.16.0: Backup safety</strong>: back up to another drive, run a test restore, and check <strong>File &amp; Data Controls</strong> says so.</li>
           <li><strong>New in 0.16.0: Keyboard</strong>: press <strong>F6</strong> to move between the sidebar, the toolbar and the window, and work a form without the mouse.</li>
-            </ul>
-<details><summary>Still worth testing from earlier versions (45)</summary><ul class="facts">
           <li><strong>New in 0.15.0: Invoice number and new names</strong>: start an invoice and check the <strong>Invoice #</strong> box; type a customer that isn’t on your list and confirm it asks before adding it.</li>
           <li><strong>New in 0.15.0: Billable costs on the invoice</strong>: mark a card charge billable to a customer, then start an invoice for them and add it when offered.</li>
           <li><strong>New in 0.15.0: Purchase orders</strong>: edit, delete, print and email an open purchase order, then make a bill from it.</li>

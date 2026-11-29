@@ -6,6 +6,8 @@ becomes its release notes on GitHub and in the app's update window (see
 
 ## [Unreleased]
 
+## [0.17.0]
+
 - **Report totals read correctly in Estimates by Job and Progress Invoices vs. Estimates.** Their
   subtotal and total rows showed "undefined/undefined/Total …" because the label was treated as a
   date. The estimate list's Status column is also wide enough to show "partly invoiced".
