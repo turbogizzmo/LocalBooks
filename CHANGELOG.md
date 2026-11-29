@@ -10,8 +10,8 @@ becomes its release notes on GitHub and in the app's update window (see
   subtotal and total rows showed "undefined/undefined/Total …" because the label was treated as a
   date. The estimate list's Status column is also wide enough to show "partly invoiced".
 - **The import wizard lists what it did with each file.** When you choose several report exports,
-  or a QuickBooks Online archive, step 1 now lists each file and what it was read as or why it was
-  skipped. The list used to be cut off in the notice at the top.
+  or a QuickBooks Online archive, step 1 lists each file and what it was read as or why it was
+  skipped, right after reading them. The list used to be cut off in the notice at the top.
 - **Check that receivables, payables and inventory agree with the Balance Sheet.** Accounting ›
   Clean Up Books has a new tool, **Subledgers vs. ledger**. For a date you choose, it shows
   Accounts Receivable beside the A/R Aging total, Accounts Payable beside the A/P Aging total, and

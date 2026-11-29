@@ -1121,6 +1121,8 @@ export default function QbwImporter({ accounts }) {
               ' Nothing is in your books yet: review step 2 below.',
           });
         } else {
+          // The list belongs to a ledger import; this kind numbers its imports separately.
+          setReadAs(null);
           setNotice({
             kind: batch.lineCount ? 'success' : 'info',
             text: batch.lineCount
@@ -1383,10 +1385,11 @@ export default function QbwImporter({ accounts }) {
           <div className="px-3 py-1.5 text-sm">
             <span className="font-semibold">{summary.fileName}</span>
             <span className="text-qb-ink-muted"> · {formatBytes(summary.fileSizeBytes)} · read {STAMP.format(new Date(summary.importedAt))}</span>
-            {readAs?.batchId === summary.id && (
+            {isLedger && readAs?.batchId === summary.id && (
               <ul className="mt-1 list-disc pl-5 text-xs text-qb-ink-muted" aria-label="What each file was read as">
-                {readAs.lines.map((line) => (
-                  <li key={line}>{line}</li>
+                {readAs.lines.map((line, i) => (
+                  // Two files can read the same (same name, same kind), so the position is the key.
+                  <li key={i}>{line}</li>
                 ))}
               </ul>
             )}

@@ -388,8 +388,8 @@ function EstimateList({ accounts, intent, navigate }) {
               <col className="w-[92px]" />
               <col className="w-[92px]" />
               <col className="w-[112px]" />
-              {/* Wide enough for "✓ Accepted · partly invoiced · expired". */}
-              <col className="w-[270px]" />
+              {/* Wide enough for "✓ Accepted · invoiced in parts"; the customer column gives up the room. */}
+              <col className="w-[215px]" />
               <col className="w-[30px]" />
             </colgroup>
             <thead>
