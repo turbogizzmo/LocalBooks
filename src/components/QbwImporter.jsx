@@ -1036,6 +1036,8 @@ export default function QbwImporter({ accounts }) {
   const [batches, setBatches] = useState([]);
   const [opened, setOpened] = useState(() => lastOpened);
   const [summary, setSummary] = useState(null);
+  // What each file of the import just read was taken as, or why it was left out: { batchId, lines }.
+  const [readAs, setReadAs] = useState(null);
   const [progress, setProgress] = useState(null);
   const [seenStages, setSeenStages] = useState([]);
   const [notice, setNotice] = useState(null);
@@ -1104,7 +1106,11 @@ export default function QbwImporter({ accounts }) {
         if (result.kind === 'ledger') {
           const complete = batch.transactionCount - batch.unbalanced.length;
           const l = batch.lists;
-          const sources = result.sources?.length ? ` (${result.sources.join('; ')})` : '';
+          // One file is named in the notice. Several (a report with its lists, or an archive) are
+          // listed in step 1, where each line can be read in full.
+          const several = (result.sources?.length ?? 0) > 1;
+          setReadAs(several ? { batchId: batch.id, lines: result.sources } : null);
+          const sources = !result.sources?.length ? '' : several ? ` (${result.sources.length} files, listed in step 1)` : ` (${result.sources[0]})`;
           setNotice({
             kind: 'success',
             text: batch.listsOnly
@@ -1377,6 +1383,13 @@ export default function QbwImporter({ accounts }) {
           <div className="px-3 py-1.5 text-sm">
             <span className="font-semibold">{summary.fileName}</span>
             <span className="text-qb-ink-muted"> · {formatBytes(summary.fileSizeBytes)} · read {STAMP.format(new Date(summary.importedAt))}</span>
+            {readAs?.batchId === summary.id && (
+              <ul className="mt-1 list-disc pl-5 text-xs text-qb-ink-muted" aria-label="What each file was read as">
+                {readAs.lines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
       </Step>

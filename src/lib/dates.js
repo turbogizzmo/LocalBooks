@@ -27,9 +27,17 @@ export function setFourDigitYears(on) {
   fourDigitYears = on !== false;
 }
 
-/** "2026-10-13" -> "10/13/2026" (US display), or "10/13/26" when years show two digits. */
+/** Whether text starts with a date as the backend writes one (`2026-10-13`, with or without a time). */
+export const startsWithDate = (text) => typeof text === 'string' && /^\d{4}-\d{2}-\d{2}/.test(text);
+
+/**
+ * "2026-10-13" -> "10/13/2026" (US display), or "10/13/26" when years show two digits. Text that
+ * is not a date comes back as it is: a report's total row carries its label ("Total Acme") in
+ * the first column, which may be a date column.
+ */
 export function formatDate(iso, { fourDigits = fourDigitYears } = {}) {
   if (!iso) return '';
+  if (!startsWithDate(iso)) return String(iso);
   const [y, m, d] = iso.split('-');
   return `${m}/${d}/${fourDigits ? y : y.slice(-2)}`;
 }

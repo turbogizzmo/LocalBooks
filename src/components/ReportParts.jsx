@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PrintPortal, StatementDocument, useCompany } from './PrintDocuments.jsx';
 import { api, errorText, printDocument } from '../lib/api.js';
 import { formatCents } from '../lib/money.js';
-import { periodRange } from '../lib/dates.js';
+import { periodRange, startsWithDate } from '../lib/dates.js';
 import { reportMatcher, stepMatch } from '../lib/reportSearch.js';
 import { savedCopyText } from '../lib/plainCopy.js';
 
@@ -379,7 +379,8 @@ const LONG_DATE = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeri
 /** Amounts in a "% Change" column are basis points (12.5% = 1250); every other column is money. */
 export const formatColumnAmount = (column, cents) => (column?.kind === 'percent' ? `${(cents / 100).toFixed(1)}%` : formatCents(cents));
 
-export const longDate = (iso) => LONG_DATE.format(new Date(`${iso}T00:00:00Z`));
+/** "2026-10-13" -> "October 13, 2026". Text that is not a date (a total row's label in a date column) comes back as it is. */
+export const longDate = (iso) => (startsWithDate(iso) ? LONG_DATE.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`)) : String(iso ?? ''));
 
 /**
  * One statement line: name left (indented by depth), amounts right, rules by line kind. With
