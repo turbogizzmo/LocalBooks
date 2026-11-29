@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import { formatMoney } from '../lib/money.js';
-import { formatDate } from '../lib/dates.js';
+import { formatDate, startsWithDate } from '../lib/dates.js';
 
 /** Company identity for printed documents: name, contact lines and logo (data URL or null). */
 export const CompanyContext = createContext({ name: 'Tillhouse', legalName: '', address: '', email: '', phone: '', ein: '', logo: null, homeCurrency: 'USD', fxLookup: false });
@@ -22,7 +22,8 @@ export function PrintPortal({ children }) {
 }
 
 const LONG_DATE = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-export const longDate = (iso) => (iso ? LONG_DATE.format(new Date(`${iso}T00:00:00Z`)) : '');
+/** Text that is not a date (a total row's label in a date column) comes back as it is. */
+export const longDate = (iso) => (startsWithDate(iso) ? LONG_DATE.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`)) : String(iso ?? ''));
 
 /** Company block on the left; logo pinned to the top-right with the document title beneath it. */
 export function DocHeader({ company, title, subtitle }) {
