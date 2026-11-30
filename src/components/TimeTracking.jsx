@@ -53,6 +53,8 @@ function EmployeePicker({ employees, value, onChange, selectRef }) {
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
+              // Enter that confirms an IME composition must not submit.
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               add();
             }
           }}

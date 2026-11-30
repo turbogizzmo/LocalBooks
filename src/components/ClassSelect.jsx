@@ -155,6 +155,8 @@ const ClassSelect = forwardRef(function ClassSelect({ classes, value, onChange, 
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
+              // Enter that confirms an IME composition must not submit.
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               add();
             } else if (e.key === 'Escape') {
               e.preventDefault();
