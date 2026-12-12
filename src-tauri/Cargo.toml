@@ -14,7 +14,7 @@ aes = "=0.9.4"
 aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc"] }
 argon2 = { version = "=0.6.0", default-features = false, features = ["alloc"] }
 base64 = "0.23"
-calamine = { version = "0.38", default-features = false }
+calamine = { version = "0.39", default-features = false }
 cbc = { version = "=0.2.1", features = ["alloc"] }
 cfb = "0.16"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
@@ -39,7 +39,7 @@ serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "=0.11.1"
 # TOTP codes (RFC 6238) use HMAC-SHA-1, the only hash every authenticator app supports.
 sha1 = "=0.11.0"
-sqlx = { version = "=0.9.0", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "sqlite-unlock-notify", "sqlite-deserialize", "chrono", "migrate", "macros", "derive"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "sqlite-unlock-notify", "sqlite-deserialize", "chrono", "migrate", "macros", "derive"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-process = "2"
@@ -84,7 +84,7 @@ codegen-units = 1
 lto = true
 
 [dev-dependencies]
-calamine = { version = "0.38", features = ["dates"] }
+calamine = { version = "0.39", features = ["dates"] }
 insta = "1"
 # Opens the password-protected PDFs pdf.rs writes, as a reader would (pdf-extract already uses it).
 lopdf = { version = "=0.47.0", default-features = false }
@@ -97,8 +97,3 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 # and tripled a cold test build. Release builds are optimized anyway.
 [profile.dev.package.libsqlite3-sys]
 opt-level = 3
-
-# sqlx-sqlite 0.9.0 as published, with only its libsqlite3-sys range widened to admit 0.40 (gap R24).
-# Remove this and vendor/sqlx-sqlite once a released sqlx-sqlite accepts 0.40; see vendor/README.md.
-[patch.crates-io]
-sqlx-sqlite = { path = "vendor/sqlx-sqlite" }

@@ -6,6 +6,12 @@ becomes its release notes on GitHub and in the app's update window (see
 
 ## [Unreleased]
 
+- **Security: newer spreadsheet, email and JSON libraries.** The library that reads Excel and
+  OpenDocument files (calamine 0.39) no longer crashes or runs out of memory on a damaged or
+  crafted spreadsheet. The email library (lettre 0.11.26) and the JSON library (serde_json 1.0.157)
+  are updated for their own advisories. Tauri, the framework the app's window runs in, moves to
+  2.13.
+
 ## [0.17.0]
 
 - **Security: newer mail and web-address libraries.** The library Tillhouse uses to send email
