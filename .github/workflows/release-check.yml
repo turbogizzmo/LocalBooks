@@ -20,6 +20,10 @@
 #                folder must keep every file, and the upgraded app must open each seeded company
 #                with `--check-file` (and, on macOS, launch). See docs/plans/rebrand.md.
 #
+#   Virus scan   (one job, not per platform) VirusTotal's antivirus engines read the Windows
+#                installers; the job fails when Microsoft's flags one or gives no verdict. Needs the
+#                repository secret VIRUSTOTAL_API_KEY; without it the job passes with a warning.
+#
 # A pull request that changes the release check runs it against the newest release.
 #
 # Releases older than `--check-file` (v0.6.0 and earlier) skip the Upgrade step; the launch still
@@ -123,6 +127,46 @@ jobs:
             echo "app_schema=$app_schema"
             echo "check_mode=$check_mode"
           } | tee -a "$GITHUB_OUTPUT"
+
+  scan:
+    name: Virus scan (Windows installers)
+    # Asks VirusTotal what each antivirus engine says about the Windows installers, and fails when
+    # Microsoft's flags one: Microsoft Defender quarantined v0.16.3's setup.exe on download. The
+    # installers are public files; nothing else is sent. See docs/testing/release-check.md.
+    needs: plan
+    runs-on: ubuntu-latest
+    # Two files, up to 20 minutes each waiting for the engines, at four API requests a minute.
+    timeout-minutes: 60
+    # Downloads draft releases.
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - name: Checkout (scripts)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.13'
+
+      - name: Unit tests of the scan script
+        run: python -I -m unittest discover -s .github/release-check -p 'test_*.py'
+
+      - name: Download the Windows installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" --repo "$REPO" --dir "$RUNNER_TEMP/installers" -p '*-setup.exe' -p '*.msi'
+
+      - name: Scan with VirusTotal
+        env:
+          # A pull request runs its own copy of the script, so it never gets the key; the step
+          # then passes with a warning, as it does while the secret isn't set.
+          VIRUSTOTAL_API_KEY: ${{ github.event_name != 'pull_request' && secrets.VIRUSTOTAL_API_KEY || '' }}
+        run: python -I .github/release-check/virus_scan.py --release-dir "$RUNNER_TEMP/installers" --tag "$TAG" --repo "$REPO"
 
   check:
     name: Check (${{ matrix.name }})

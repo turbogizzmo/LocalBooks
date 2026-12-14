@@ -5,7 +5,7 @@ the files a release actually ships, on macOS, Windows and Linux, and replaces th
 It runs when a pre-release or draft is published or edited, and by hand (Actions › Release check ›
 Run workflow, with the tag and optionally the tag to upgrade from). A pull request that changes the
 release check itself runs it against the newest release. Promote a release to latest only
-when all three jobs are green. The whole release procedure, including re-running a Build job after
+when the three platform jobs and the virus scan are green. The whole release procedure, including re-running a Build job after
 publishing, is in [`docs/dev/releasing.md`](../dev/releasing.md).
 
 ## What each job checks
@@ -26,6 +26,42 @@ workflow artifact (`release-check-<platform>`) for 7 days.
 
 Releases from before `--check-file` existed (v0.6.0 and earlier) skip the Upgrade step, with a
 notice. Their upgrade is still checked by the launch, without File Check & Repair.
+
+## Virus scan
+
+One more job, **Virus scan (Windows installers)**, runs beside the platform jobs. Microsoft Defender
+quarantined v0.16.3's `-setup.exe` on download at a company that uses it (detection
+`Trojan:Win32/Wacatac.B!ml`, a guess by Defender's machine-learning model, common for unsigned
+installers). The job is there to find that out before a release reaches everyone.
+
+It sends the release's `-setup.exe` and `.msi` to [VirusTotal](https://www.virustotal.com), which
+runs about seventy antivirus engines on them, and reads the answers back. A file VirusTotal already
+has (same SHA-256) is analysed again, not uploaded again. The installers are public downloads;
+nothing else is sent.
+
+| Result | Meaning |
+| --- | --- |
+| Microsoft's engine says clean | The job passes. Detections by other engines are listed in the summary and as warnings; they don't fail the job. |
+| Microsoft's engine flags a file | The job fails. Don't promote the release. The summary has the file's SHA-256, the detection name and the text to paste into Microsoft's false-positive form (<https://www.microsoft.com/en-us/wdsi/filesubmission>, as a software developer). There is no API for that form, so it is sent by hand. When Microsoft clears the file, run the release check again. |
+| Microsoft's engine gave no verdict (it timed out) | The job fails. Run it again. |
+| No API key | The job passes with a warning and says the installers were not scanned. |
+
+**Set-up, once:** create a free VirusTotal account, copy its API key, and save it as the repository
+secret `VIRUSTOTAL_API_KEY` (Settings › Secrets and variables › Actions). The free key allows four
+requests a minute and 500 a day; a release check uses about ten. The key is never given to a pull
+request's run.
+
+**What a clean result doesn't prove.** VirusTotal runs each vendor's file scanner. Defender on a
+PC also asks Microsoft's cloud service, which can flag a file the scanner passed, and can start
+flagging it days later. A clean scan lowers the risk; only code signing (gap R13) and download
+history build lasting trust.
+
+The script is `.github/release-check/virus_scan.py`; its tests
+(`.github/release-check/test_virus_scan.py`) run at the start of the job:
+
+```
+python3 -I -m unittest discover -s .github/release-check -p 'test_*.py'
+```
 
 ## `--check-file` (internal)
 

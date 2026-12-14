@@ -25,6 +25,8 @@ has to be run again. The workflows are `.github/workflows/release.yml` and
 5. When the tag run is green, publish the draft as a **pre-release**. `release-check.yml` runs on
    that and checks the files on all three platforms. Its first job also refuses a tag whose
    commit's `Test` jobs on `main` did not all pass.
+   A fourth job sends the Windows installers to VirusTotal and fails if Microsoft's antivirus
+   engine flags one (see [the release check](../testing/release-check.md#virus-scan)).
 6. When the release check is green, promote the release to **latest**. Installed copies read
    `releases/latest/download/latest.json`, so they see the update only from this point.
 
