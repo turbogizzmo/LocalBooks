@@ -289,3 +289,36 @@ async fn aging_is_as_of_the_date_with_credit_and_the_ledger_beside_it() {
         assert!(schema["properties"].get(key).is_some(), "{key} is returned but not declared");
     }
 }
+
+/// The assistant's aging follows the company's aging preference and says so; the in-app summary
+/// keeps counting from the due date. Ties on days late are listed in invoice-number order.
+#[tokio::test]
+async fn aging_follows_the_preference_and_orders_ties_by_number() {
+    let pool = test_pool().await;
+    let services = account(&pool, "4100").await;
+    let mut numbers = Vec::new();
+    // Eleven invoices issued and due on the same days, so every one ties on days late.
+    for n in 0..11 {
+        let input: invoices::InvoiceInput = serde_json::from_value(json!({
+            "customerName": format!("Customer {n}"), "issueDate": "2026-03-01", "dueDate": "2026-05-31",
+            "lines": [{ "description": "Work", "quantityE4": 10_000, "rateCents": 1_000, "incomeAccountId": services }]
+        }))
+        .unwrap();
+        numbers.push(invoices::create_and_post_invoice(&pool, input).await.unwrap().invoice_number);
+    }
+    let (by_due, _) = aging(&pool, "2026-06-30").await;
+    assert_eq!(by_due["agedFrom"], "dueDate");
+    assert_eq!(bucket(&by_due, "days1To30"), (11, 11_000));
+    let listed: Vec<i64> = by_due["mostOverdue"].as_array().unwrap().iter().map(|i| i["invoiceNumber"].as_i64().unwrap()).collect();
+    assert_eq!(listed, numbers[..10], "the first ten by number, 9 before 10");
+    assert_eq!(by_due["overdueInvoiceCount"], 11, "the count covers the ones not listed");
+
+    crate::preferences::set(&pool, report_center::AGING_BASIS, "transaction").await.unwrap();
+    let (by_date, _) = aging(&pool, "2026-06-30").await;
+    assert_eq!(by_date["agedFrom"], "invoiceDate");
+    assert_eq!(bucket(&by_date, "days61Plus"), (11, 11_000), "121 days from the invoice date");
+    assert_eq!(by_date["mostOverdue"][0]["daysOverdue"], 121);
+    let in_app = invoices::ar_aging(&pool, "2026-06-30".parse().unwrap()).await.unwrap();
+    let late = in_app.buckets.iter().find(|b| b.key == "days1To30").unwrap();
+    assert_eq!((late.invoice_count, late.amount_cents), (11, Cents(11_000)), "the in-app summary still counts from the due date");
+}

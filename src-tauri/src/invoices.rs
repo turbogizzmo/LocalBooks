@@ -850,9 +850,10 @@ pub async fn invoice_detail(pool: &SqlitePool, invoice_id: i64) -> Result<Invoic
 /// Groups what customers owed as of a date by days past due: each invoice's balance after the
 /// payments and credits dated on or before `as_of`, and credit not yet used by then (negative), as
 /// Reports › A/R Aging shows it ([`crate::report_center::aging`]). Documents dated later are left out.
+/// Days are always counted from the due date here, whatever the report's aging preference says.
 pub async fn ar_aging(pool: &SqlitePool, as_of: NaiveDate) -> Result<ArAging, String> {
     let report = crate::report_center::aging(pool, false, as_of).await?;
-    let open = report.items.iter().map(|item| (item.days_past_due, item.open_cents));
+    let open = report.items.iter().map(|item| ((as_of - item.due_date).num_days(), item.open_cents));
 
     let mut buckets = vec![
         AgingBucket { key: "current", label: "Current", invoice_count: 0, amount_cents: Cents::ZERO },

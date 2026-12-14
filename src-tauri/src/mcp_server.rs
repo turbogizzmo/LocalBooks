@@ -333,7 +333,9 @@ async fn overdue_aging(pool: &SqlitePool, args: &Value) -> Result<(Value, String
     let share_bp = if total_open.is_positive() { crate::ledger::mul_div_round(overdue_cents.get(), 10_000, total_open.get()).unwrap_or(0) } else { 0 };
 
     let mut late: Vec<&report_center::AgingItem> = report.items.iter().filter(|i| i.open_cents.is_positive() && i.days_past_due > 0).collect();
-    late.sort_by(|a, b| b.days_past_due.cmp(&a.days_past_due).then_with(|| a.number.cmp(&b.number)));
+    // Most days late first; ties by invoice number as a number ("9" before "10"), then as text.
+    let by_number = |i: &report_center::AgingItem| (i.number.as_deref().and_then(|n| n.parse::<i64>().ok()).unwrap_or(i64::MAX), i.number.clone());
+    late.sort_by(|a, b| b.days_past_due.cmp(&a.days_past_due).then_with(|| by_number(a).cmp(&by_number(b))));
     let most_overdue: Vec<Value> = late
         .iter()
         .take(MOST_OVERDUE_LIMIT)
