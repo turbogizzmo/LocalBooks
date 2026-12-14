@@ -28,6 +28,14 @@ Access is off until an Admin turns it on.
 
 Amounts come back as whole cents in your home currency.
 
+- **Trial balance** (`get_trial_balance`): the debit or credit balance of every account with
+  activity up to a date, in chart order. Nothing is closed at year end, so income and expense
+  accounts show everything since your books began.
+- **Profit and loss** (`get_profit_and_loss_summary`): income, cost of goods sold, gross profit,
+  operating expenses, net operating income, other income, other expenses and net income for a
+  date range, with each account's own amount and the section it belongs to. Accrual basis. With
+  no dates it covers this fiscal year to date; with only an end date it starts at the beginning
+  of that date's fiscal year.
 - **Overdue receivables** (`get_overdue_aging_metrics`): what customers owed on a date, grouped as
   current, 1–30, 31–60 and 61+ days past due, with the 10 most overdue invoices. For a past date
   it shows what was open then: invoices written later are left out, and payments received later
@@ -36,6 +44,9 @@ Amounts come back as whole cents in your home currency.
   beside the invoices, not subtracted inside the groups. The answer also carries the Accounts
   Receivable balance from the ledger and says when the two differ; **Accounting › Clean Up Books ›
   Subledgers vs. ledger** shows what's behind a difference.
+
+If the assistant sends an argument a tool doesn't take, such as a misspelled date name, it gets
+an error that names it instead of an answer for today.
 
 ## Keep it private
 

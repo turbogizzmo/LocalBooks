@@ -126,19 +126,24 @@ fn tool_definitions() -> Value {
         {
             "name": "get_trial_balance",
             "title": "Trial balance",
-            "description": "Debit and credit balance of every account with activity, from posted journal entries up to and including asOf (default today). Amounts are integer cents in the home currency. Debits always equal credits.",
+            "description": "Debit and credit balance of every account with activity, from posted journal entries up to and including asOf (default today), in chart order: by account type, then numbered accounts by number, then the rest by name. Nothing is closed to equity at year end, so income and expense accounts carry everything posted since the books began; use get_profit_and_loss_summary for one period. Amounts are integer cents in the home currency. Debits always equal credits.",
             "inputSchema": { "type": "object", "properties": { "asOf": date("Balance date, YYYY-MM-DD") }, "additionalProperties": false },
+            "outputSchema": trial_balance_output_schema(),
             "annotations": read_only
         },
         {
             "name": "get_profit_and_loss_summary",
             "title": "Profit and loss summary",
-            "description": "Revenue, cost of goods sold, expenses and net income for a date range (default: current fiscal year to date), with the amount for each income and expense account. Amounts are integer cents in the home currency.",
+            "description": "Profit and loss for a date range, accrual basis: income, cost of goods sold, gross profit (income less cost of goods sold), operating expenses, net operating income, other income, other expenses and net income, with each account's own amount and the section it belongs to. Default range: the current fiscal year to date; with only endDate, from the start of the fiscal year that date falls in. An amount is positive in its section's usual direction, so a negative income row reduces income. totalRevenueCents is income plus other income; totalExpensesCents is cost of goods sold plus operating and other expenses. Amounts are integer cents in the home currency.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "startDate": date("First day, YYYY-MM-DD"), "endDate": date("Last day, YYYY-MM-DD") },
+                "properties": {
+                    "startDate": date("First day, YYYY-MM-DD. Default: the first day of the fiscal year endDate falls in"),
+                    "endDate": date("Last day, YYYY-MM-DD. Default: today")
+                },
                 "additionalProperties": false
             },
+            "outputSchema": profit_and_loss_output_schema(),
             "annotations": read_only
         },
         {
@@ -150,6 +155,75 @@ fn tool_definitions() -> Value {
             "annotations": read_only
         }
     ])
+}
+
+fn trial_balance_output_schema() -> Value {
+    let cents = json!({ "type": "integer" });
+    json!({
+        "type": "object",
+        "properties": {
+            "asOf": { "type": "string", "format": "date" },
+            "accounts": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "accountId": { "type": "integer" },
+                        "accountNumber": { "type": ["string", "null"] },
+                        "account": { "type": "string", "description": "Full name, parents first, separated by colons" },
+                        "accountType": { "type": "string" },
+                        "debitCents": cents,
+                        "creditCents": cents
+                    },
+                    "required": ["accountId", "accountNumber", "account", "accountType", "debitCents", "creditCents"]
+                }
+            },
+            "totalDebitCents": cents,
+            "totalCreditCents": cents,
+            "balanced": { "type": "boolean" }
+        },
+        "required": ["asOf", "accounts", "totalDebitCents", "totalCreditCents", "balanced"]
+    })
+}
+
+fn profit_and_loss_output_schema() -> Value {
+    let cents = json!({ "type": "integer" });
+    json!({
+        "type": "object",
+        "properties": {
+            "startDate": { "type": "string", "format": "date" },
+            "endDate": { "type": "string", "format": "date" },
+            "incomeCents": cents,
+            "costOfGoodsSoldCents": cents,
+            "grossProfitCents": cents,
+            "operatingExpensesCents": cents,
+            "netOperatingIncomeCents": cents,
+            "otherIncomeCents": cents,
+            "otherExpensesCents": cents,
+            "netIncomeCents": cents,
+            "totalRevenueCents": cents,
+            "totalExpensesCents": cents,
+            "accounts": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "accountId": { "type": "integer" },
+                        "accountNumber": { "type": ["string", "null"] },
+                        "account": { "type": "string", "description": "Full name, parents first, separated by colons" },
+                        "accountType": { "type": "string" },
+                        "section": { "type": "string", "enum": ["income", "costOfGoodsSold", "expenses", "otherIncome", "otherExpenses"] },
+                        "amountCents": cents
+                    },
+                    "required": ["accountId", "accountNumber", "account", "accountType", "section", "amountCents"]
+                }
+            }
+        },
+        "required": [
+            "startDate", "endDate", "incomeCents", "costOfGoodsSoldCents", "grossProfitCents", "operatingExpensesCents", "netOperatingIncomeCents",
+            "otherIncomeCents", "otherExpensesCents", "netIncomeCents", "totalRevenueCents", "totalExpensesCents", "accounts"
+        ]
+    })
 }
 
 fn aging_output_schema() -> Value {
@@ -196,6 +270,27 @@ fn aging_output_schema() -> Value {
     })
 }
 
+/// The arguments each tool takes. Anything else is refused, so a misspelled name ("asof") is an
+/// error the assistant can read instead of an answer for the default date.
+fn tool_arguments(tool: &str) -> Option<&'static [&'static str]> {
+    Some(match tool {
+        "get_trial_balance" | "get_overdue_aging_metrics" => &["asOf"],
+        "get_profit_and_loss_summary" => &["startDate", "endDate"],
+        _ => return None,
+    })
+}
+
+fn check_args(tool: &str, args: &Value, allowed: &[&str]) -> Result<(), String> {
+    let takes = format!("{tool} takes: {}", allowed.join(", "));
+    let Some(given) = args.as_object() else {
+        return Err(format!("arguments must be an object. {takes}"));
+    };
+    match given.keys().find(|key| !allowed.contains(&key.as_str())) {
+        Some(unknown) => Err(format!("Unknown argument \"{unknown}\". {takes}")),
+        None => Ok(()),
+    }
+}
+
 fn date_arg(args: &Value, key: &str) -> Result<Option<NaiveDate>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -206,13 +301,13 @@ fn date_arg(args: &Value, key: &str) -> Result<Option<NaiveDate>, String> {
 
 async fn trial_balance(pool: &SqlitePool, args: &Value) -> Result<(Value, String), String> {
     let as_of = date_arg(args, "asOf")?.unwrap_or_else(|| Local::now().date_naive());
-    let rows: Vec<(Option<String>, String, String, i64, i64)> = sqlx::query_as(
-        "SELECT c.account_number, c.full_name, c.account_type_name,
+    let rows: Vec<(i64, Option<String>, String, String, i64, i64)> = sqlx::query_as(
+        "SELECT c.id, c.account_number, c.full_name, c.account_type_name,
                 SUM(p.debit_cents) AS debits, SUM(p.credit_cents) AS credits
          FROM v_posted_lines p JOIN v_chart_of_accounts c ON c.id = p.account_id
          WHERE p.entry_date <= ?1
          GROUP BY c.id HAVING SUM(p.debit_cents) <> SUM(p.credit_cents)
-         ORDER BY c.type_sort_order, COALESCE(c.account_number, ''), c.full_name",
+         ORDER BY c.type_sort_order, c.account_number IS NULL, c.account_number, c.full_name COLLATE NOCASE",
     )
     .bind(as_of.to_string())
     .fetch_all(pool)
@@ -222,14 +317,14 @@ async fn trial_balance(pool: &SqlitePool, args: &Value) -> Result<(Value, String
     let (mut total_debit, mut total_credit) = (0i64, 0i64);
     let mut lines = Vec::new();
     let mut text = format!("Trial balance as of {as_of}\n");
-    for (number, name, kind, debits, credits) in rows {
+    for (id, number, name, kind, debits, credits) in rows {
         let net = debits - credits;
         let (debit, credit) = if net > 0 { (net, 0) } else { (0, -net) };
         total_debit += debit;
         total_credit += credit;
         let label = number.as_deref().map(|n| format!("{n} {name}")).unwrap_or_else(|| name.clone());
         text.push_str(&format!("{label} ({kind}): debit {} credit {}\n", plain_amount(debit), plain_amount(credit)));
-        lines.push(json!({ "accountNumber": number, "account": name, "accountType": kind, "debitCents": debit, "creditCents": credit }));
+        lines.push(json!({ "accountId": id, "accountNumber": number, "account": name, "accountType": kind, "debitCents": debit, "creditCents": credit }));
     }
     text.push_str(&format!("Totals: debit {} credit {}", plain_amount(total_debit), plain_amount(total_credit)));
     let data = json!({
@@ -242,35 +337,82 @@ async fn trial_balance(pool: &SqlitePool, args: &Value) -> Result<(Value, String
     Ok((data, text))
 }
 
+/// The sections of the statement, in order, with the account type each one holds.
+const PL_SECTIONS: [(&str, &str); 5] = [
+    ("INCOME", "income"),
+    ("COST_OF_GOODS_SOLD", "costOfGoodsSold"),
+    ("EXPENSE", "expenses"),
+    ("OTHER_INCOME", "otherIncome"),
+    ("OTHER_EXPENSE", "otherExpenses"),
+];
+
 async fn profit_and_loss(pool: &SqlitePool, args: &Value) -> Result<(Value, String), String> {
     let today = Local::now().date_naive();
-    let ytd = preferences::fiscal_periods(today, preferences::fiscal_start_month(pool).await?).year_to_date;
-    let start = date_arg(args, "startDate")?.unwrap_or(ytd.start);
-    let end = date_arg(args, "endDate")?.unwrap_or(ytd.end);
+    let fiscal_month = preferences::fiscal_start_month(pool).await?;
+    let (start, end) = match (date_arg(args, "startDate")?, date_arg(args, "endDate")?) {
+        (Some(start), Some(end)) => (start, end),
+        // The year the end date falls in, not this year: an earlier end date is a whole answer.
+        (None, Some(end)) => (preferences::fiscal_year_bounds(end, fiscal_month).0, end),
+        (Some(start), None) if start > today => return Err(format!("startDate {start} is after today ({today}); give endDate as well")),
+        (Some(start), None) => (start, today),
+        (None, None) => (preferences::fiscal_year_bounds(today, fiscal_month).0, today),
+    };
     if start > end {
         return Err("startDate must be on or before endDate".into());
     }
     let pl = statements::profit_and_loss(pool, start, end).await?;
-    let accounts: Vec<Value> = pl
-        .lines
-        .iter()
-        .filter(|l| matches!(l.kind, statements::LineKind::Account))
-        .map(|l| json!({ "account": l.label, "amountCents": l.amount_cents }))
-        .collect();
+
+    let chart: Vec<(i64, Option<String>, String, String, String)> =
+        sqlx::query_as("SELECT id, account_number, full_name, account_type, account_type_name FROM v_chart_of_accounts")
+            .fetch_all(pool)
+            .await
+            .map_err(db_err)?;
+    let chart: std::collections::HashMap<i64, (Option<String>, String, String, String)> =
+        chart.into_iter().map(|(id, number, name, kind, kind_name)| (id, (number, name, kind, kind_name))).collect();
+
+    // One row per account with postings of its own. The statement's own lines also carry headings
+    // and "Total <parent>" rows, and a parent with nothing posted to it has no amount.
+    let overflow = || "RPT_OVERFLOW: amount out of range".to_string();
+    let mut sections = [Cents::ZERO; 5];
+    let mut accounts = Vec::new();
+    for line in pl.lines.iter().filter(|l| matches!(l.kind, statements::LineKind::Account)) {
+        let (Some(amount), Some(id)) = (line.amount_cents, line.account_id) else { continue };
+        let Some((number, name, kind, kind_name)) = chart.get(&id) else { continue };
+        let Some(idx) = PL_SECTIONS.iter().position(|(code, _)| code == kind) else { continue };
+        sections[idx] = sections[idx].checked_add(amount).ok_or_else(overflow)?;
+        accounts.push(json!({ "accountId": id, "accountNumber": number, "account": name, "accountType": kind_name, "section": PL_SECTIONS[idx].1, "amountCents": amount }));
+    }
+    let [income, cogs, expenses, other_income, other_expenses] = sections;
+    let net_operating = pl.gross_profit_cents.checked_sub(expenses).ok_or_else(overflow)?;
+    let net = net_operating.checked_add(other_income).and_then(|n| n.checked_sub(other_expenses)).ok_or_else(overflow)?;
+    if income.checked_sub(cogs) != Some(pl.gross_profit_cents) || net != pl.net_income_cents {
+        return Err("RPT_MISMATCH: the account rows do not add up to the statement's totals".into());
+    }
+
     let text = format!(
-        "Profit and loss {start} to {end}: revenue {}, gross profit {}, expenses {}, net income {}",
-        plain_amount(pl.total_revenue_cents.get()),
+        "Profit and loss {start} to {end}: income {}, cost of goods sold {}, gross profit {}, operating expenses {}, net operating income {}, other income {}, other expenses {}, net income {}",
+        plain_amount(income.get()),
+        plain_amount(cogs.get()),
         plain_amount(pl.gross_profit_cents.get()),
-        plain_amount(pl.total_expenses_cents.get()),
+        plain_amount(expenses.get()),
+        plain_amount(net_operating.get()),
+        plain_amount(other_income.get()),
+        plain_amount(other_expenses.get()),
         plain_amount(pl.net_income_cents.get())
     );
     let data = json!({
         "startDate": start,
         "endDate": end,
-        "totalRevenueCents": pl.total_revenue_cents,
+        "incomeCents": income,
+        "costOfGoodsSoldCents": cogs,
         "grossProfitCents": pl.gross_profit_cents,
-        "totalExpensesCents": pl.total_expenses_cents,
+        "operatingExpensesCents": expenses,
+        "netOperatingIncomeCents": net_operating,
+        "otherIncomeCents": other_income,
+        "otherExpensesCents": other_expenses,
         "netIncomeCents": pl.net_income_cents,
+        "totalRevenueCents": pl.total_revenue_cents,
+        "totalExpensesCents": pl.total_expenses_cents,
         "accounts": accounts
     });
     Ok((data, text))
@@ -388,6 +530,9 @@ async fn overdue_aging(pool: &SqlitePool, args: &Value) -> Result<(Value, String
 }
 
 async fn call_tool(pool: &SqlitePool, name: &str, args: &Value) -> Option<Result<(Value, String), String>> {
+    if let Err(err) = check_args(name, args, tool_arguments(name)?) {
+        return Some(Err(err));
+    }
     Some(match name {
         "get_trial_balance" => trial_balance(pool, args).await,
         "get_profit_and_loss_summary" => profit_and_loss(pool, args).await,
@@ -445,7 +590,8 @@ pub async fn handle_message(pool: &SqlitePool, message: Value) -> Option<Value> 
         "tools/list" => rpc_result(id, json!({ "tools": tool_definitions() })),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            // Leaving `arguments` out, or sending null, means no arguments.
+            let args = params.get("arguments").filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
             match call_tool(pool, name, &args).await {
                 None => rpc_error(id, -32602, &format!("Unknown tool: {name}")),
                 Some(Ok((data, text))) => rpc_result(id, json!({ "content": [{ "type": "text", "text": text }], "structuredContent": data, "isError": false })),
@@ -581,7 +727,8 @@ fn check_request(req: &Request, token: &str, port: u16) -> Result<(), Response> 
     if req.method != "POST" {
         return Err(Response { status: 405, body: Some(json!({ "error": "Use POST" })), extra_headers: &[("Allow", "POST")] });
     }
-    let bearer = req.header("authorization").and_then(|v| v.strip_prefix("Bearer ")).map(str::trim);
+    // The scheme name is matched ignoring case (RFC 9110 §11.1); the token is compared exactly.
+    let bearer = req.header("authorization").and_then(|v| v.split_once(' ')).filter(|(scheme, _)| scheme.eq_ignore_ascii_case("Bearer")).map(|(_, t)| t.trim());
     if !bearer.is_some_and(|given| tokens_match(given, token)) {
         return Err(Response {
             status: 401,

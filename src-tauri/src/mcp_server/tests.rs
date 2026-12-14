@@ -45,6 +45,7 @@ async fn speaks_mcp_lifecycle_and_lists_read_only_tools() {
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["get_trial_balance", "get_profit_and_loss_summary", "get_overdue_aging_metrics"]);
     assert!(tools.iter().all(|t| t["annotations"]["readOnlyHint"] == true && t["inputSchema"]["type"] == "object"));
+    assert!(tools.iter().all(|t| t["outputSchema"]["type"] == "object"), "every tool declares what it returns");
 
     assert_eq!(call(&pool, 5, "resources/list", json!({})).await["error"]["code"], -32601);
     assert_eq!(call(&pool, 6, "tools/call", json!({ "name": "post_journal_entry", "arguments": {} })).await["error"]["code"], -32602);
@@ -162,6 +163,10 @@ async fn http_transport_admits_only_authorized_local_clients() {
     assert_eq!(status, 401);
     assert!(head.contains("WWW-Authenticate: Bearer"));
     assert_eq!(send(addr, post_raw(port, Some("0".repeat(64).as_str()), "", init)).await.0, 401);
+    let lower_case = post_raw(port, Some(&token), "", init).replace("Authorization: Bearer ", "authorization: bearer ");
+    assert_eq!(send(addr, lower_case).await.0, 200, "the scheme name is matched ignoring case");
+    let basic = post_raw(port, Some(&token), "", init).replace("Authorization: Bearer ", "Authorization: Basic ");
+    assert_eq!(send(addr, basic).await.0, 401, "another scheme with the right token is refused");
     assert_eq!(send(addr, post_raw(port, Some(&token), "Origin: https://evil.example\r\n", init)).await.0, 403, "web pages are refused");
     let rebound = post_raw(port, Some(&token), "", init).replace(&format!("Host: 127.0.0.1:{port}"), "Host: attacker.example");
     assert_eq!(send(addr, rebound).await.0, 403, "DNS-rebinding hosts are refused");
@@ -321,4 +326,176 @@ async fn aging_follows_the_preference_and_orders_ties_by_number() {
     let in_app = invoices::ar_aging(&pool, "2026-06-30".parse().unwrap()).await.unwrap();
     let late = in_app.buckets.iter().find(|b| b.key == "days1To30").unwrap();
     assert_eq!((late.invoice_count, late.amount_cents), (11, Cents(11_000)), "the in-app summary still counts from the due date");
+}
+
+async fn tool(pool: &SqlitePool, name: &str, arguments: Value) -> Value {
+    call(pool, 1, "tools/call", json!({ "name": name, "arguments": arguments })).await["result"].clone()
+}
+
+async fn new_account(pool: &SqlitePool, name: &str, number: Option<&str>, kind: &str, parent: Option<i64>) -> i64 {
+    let input: crate::accounts::AccountInput =
+        serde_json::from_value(json!({ "name": name, "accountNumber": number, "accountType": kind, "parentId": parent })).unwrap();
+    crate::accounts::create_account(pool, input).await.unwrap().id
+}
+
+/// Every key a tool returns is declared in its outputSchema, and every required key is returned.
+fn assert_matches_schema(tools: &Value, name: &str, data: &Value) {
+    let schema = &tools["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap()["outputSchema"];
+    assert_eq!(schema["type"], "object", "{name} declares what it returns");
+    for key in schema["required"].as_array().unwrap() {
+        assert!(data.get(key.as_str().unwrap()).is_some(), "{name}: {key} is declared required");
+    }
+    for key in data.as_object().unwrap().keys() {
+        assert!(schema["properties"].get(key).is_some(), "{name}: {key} is returned but not declared");
+    }
+    for (list, rows) in data.as_object().unwrap().iter().filter(|(_, v)| v.is_array()) {
+        let declared = &schema["properties"][list]["items"]["properties"];
+        for key in rows.as_array().unwrap().iter().flat_map(|row| row.as_object().unwrap().keys()) {
+            assert!(declared.get(key).is_some(), "{name}: {list}.{key} is returned but not declared");
+        }
+    }
+}
+
+/// Issues #475 and #476: one row per account with its own amount, its full name and its section,
+/// and totals that add up the way they are named.
+#[tokio::test]
+async fn profit_and_loss_rows_have_sections_and_totals_that_add_up() {
+    let pool = test_pool().await;
+    let (checking, services) = (account(&pool, "1010").await, account(&pool, "4100").await);
+    // A parent with nothing posted to it, a subaccount with no number, cost of goods sold and
+    // a one-off sale booked to Other Income.
+    let repairs = new_account(&pool, "Repairs", Some("6390"), "EXPENSE", None).await;
+    let building = new_account(&pool, "Building Repairs", None, "EXPENSE", Some(repairs)).await;
+    let parts = new_account(&pool, "Parts", None, "COST_OF_GOODS_SOLD", None).await;
+    let asset_sale = new_account(&pool, "Sale of Asset", None, "OTHER_INCOME", None).await;
+    let penalties = new_account(&pool, "Penalties", None, "OTHER_EXPENSE", None).await;
+    post(&pool, "2024-02-01", checking, services, 4_300_000).await;
+    post(&pool, "2024-02-10", parts, checking, 1_700_000).await;
+    post(&pool, "2024-03-01", building, checking, 7_900_000).await;
+    post(&pool, "2024-04-01", checking, asset_sale, 12_000_000).await;
+    post(&pool, "2024-05-01", penalties, checking, 50_000).await;
+    post(&pool, "2024-06-01", services, checking, 10_000).await; // a refund: income goes down
+
+    let reply = tool(&pool, "get_profit_and_loss_summary", json!({ "startDate": "2024-01-01", "endDate": "2024-12-31" })).await;
+    assert_eq!(reply["isError"], false, "{reply}");
+    let pl = &reply["structuredContent"];
+    let cents = |key: &str| pl[key].as_i64().unwrap();
+    assert_eq!(cents("incomeCents"), 4_290_000);
+    assert_eq!(cents("costOfGoodsSoldCents"), 1_700_000);
+    assert_eq!(cents("grossProfitCents"), cents("incomeCents") - cents("costOfGoodsSoldCents"));
+    assert_eq!(cents("operatingExpensesCents"), 7_900_000);
+    assert_eq!(cents("netOperatingIncomeCents"), cents("grossProfitCents") - cents("operatingExpensesCents"));
+    assert_eq!((cents("otherIncomeCents"), cents("otherExpensesCents")), (12_000_000, 50_000));
+    assert_eq!(cents("netIncomeCents"), cents("netOperatingIncomeCents") + cents("otherIncomeCents") - cents("otherExpensesCents"));
+    assert_eq!(cents("netIncomeCents"), 6_640_000);
+    assert_eq!(cents("totalRevenueCents"), cents("incomeCents") + cents("otherIncomeCents"));
+    assert_eq!(cents("totalExpensesCents"), cents("costOfGoodsSoldCents") + cents("operatingExpensesCents") + cents("otherExpensesCents"));
+
+    let rows = pl["accounts"].as_array().unwrap();
+    assert!(rows.iter().all(|r| r["amountCents"].is_i64()), "no row without an amount: {rows:?}");
+    assert!(!rows.iter().any(|r| r["accountId"] == repairs), "a parent with nothing posted to it has no row");
+    let row = rows.iter().find(|r| r["accountId"] == building).unwrap();
+    assert_eq!(
+        row,
+        &json!({ "accountId": building, "accountNumber": null, "account": "Repairs:Building Repairs", "accountType": "Expense", "section": "expenses", "amountCents": 7_900_000 })
+    );
+    let row = rows.iter().find(|r| r["accountId"] == services).unwrap();
+    assert_eq!((&row["accountNumber"], &row["section"]), (&json!("4100"), &json!("income")));
+    assert!(!row["account"].as_str().unwrap().starts_with("4100"), "the number is its own field: {row}");
+    for (section, total) in [
+        ("income", "incomeCents"),
+        ("costOfGoodsSold", "costOfGoodsSoldCents"),
+        ("expenses", "operatingExpensesCents"),
+        ("otherIncome", "otherIncomeCents"),
+        ("otherExpenses", "otherExpensesCents"),
+    ] {
+        let sum: i64 = rows.iter().filter(|r| r["section"] == section).map(|r| r["amountCents"].as_i64().unwrap()).sum();
+        assert_eq!(sum, cents(total), "the {section} rows add up to {total}");
+    }
+    let text = reply["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("income 42900.00, cost of goods sold 17000.00, gross profit 25900.00, operating expenses 79000.00"), "{text}");
+    assert!(text.contains("other income 120000.00, other expenses 500.00, net income 66400.00"), "{text}");
+
+    // The trial balance names the same account the same way, and both match what they declare.
+    let tb = tool(&pool, "get_trial_balance", json!({ "asOf": "2024-12-31" })).await["structuredContent"].clone();
+    let tb_row = tb["accounts"].as_array().unwrap().iter().find(|r| r["accountId"] == building).unwrap();
+    assert_eq!(tb_row["account"], "Repairs:Building Repairs");
+    let tools = call(&pool, 2, "tools/list", json!({})).await;
+    assert_matches_schema(&tools, "get_profit_and_loss_summary", pl);
+    assert_matches_schema(&tools, "get_trial_balance", &tb);
+}
+
+/// Issue #477: a date given on its own gets the other end of its own fiscal year.
+#[tokio::test]
+async fn profit_and_loss_fills_in_the_missing_date() {
+    let pool = test_pool().await;
+    let (checking, services) = (account(&pool, "1010").await, account(&pool, "4100").await);
+    post(&pool, "2023-12-31", checking, services, 1_000).await;
+    post(&pool, "2024-03-01", checking, services, 20_000).await;
+    post(&pool, "2024-07-01", checking, services, 300_000).await;
+
+    let only_end = tool(&pool, "get_profit_and_loss_summary", json!({ "endDate": "2024-06-30" })).await;
+    assert_eq!(only_end["isError"], false, "an end date before this fiscal year is a whole answer: {only_end}");
+    let pl = &only_end["structuredContent"];
+    assert_eq!((&pl["startDate"], &pl["endDate"], &pl["incomeCents"]), (&json!("2024-01-01"), &json!("2024-06-30"), &json!(20_000)));
+
+    let today = Local::now().date_naive();
+    let only_start = tool(&pool, "get_profit_and_loss_summary", json!({ "startDate": "2024-01-01" })).await;
+    assert_eq!(only_start["structuredContent"]["endDate"], json!(today));
+    assert_eq!(only_start["structuredContent"]["incomeCents"], 320_000);
+
+    let future = tool(&pool, "get_profit_and_loss_summary", json!({ "startDate": "2999-01-01" })).await;
+    assert_eq!(future["isError"], true);
+    let message = future["content"][0]["text"].as_str().unwrap();
+    assert!(message.contains("startDate 2999-01-01 is after today") && message.contains("give endDate"), "{message}");
+}
+
+/// Issue #478: an argument the tool does not take is an error, never an answer for today.
+#[tokio::test]
+async fn unknown_arguments_are_refused() {
+    let pool = test_pool().await;
+    for (name, arguments, expected) in [
+        ("get_trial_balance", json!({ "asof": "2024-01-01" }), "Unknown argument \"asof\". get_trial_balance takes: asOf"),
+        ("get_overdue_aging_metrics", json!({ "asOf": "2024-01-01", "customer": "x" }), "Unknown argument \"customer\". get_overdue_aging_metrics takes: asOf"),
+        ("get_profit_and_loss_summary", json!({ "start": "2024-01-01" }), "Unknown argument \"start\". get_profit_and_loss_summary takes: startDate, endDate"),
+        ("get_trial_balance", json!("2024-01-01"), "arguments must be an object. get_trial_balance takes: asOf"),
+        ("get_trial_balance", json!(["2024-01-01"]), "arguments must be an object. get_trial_balance takes: asOf"),
+    ] {
+        let reply = tool(&pool, name, arguments).await;
+        assert_eq!(reply["isError"], true, "{reply}");
+        assert_eq!(reply["content"][0]["text"], expected);
+        assert!(reply.get("structuredContent").is_none());
+    }
+    // No arguments at all, null and an empty object all mean the defaults.
+    assert_eq!(
+        handle_message(&pool, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "get_trial_balance" } })).await.unwrap()["result"]
+            ["isError"],
+        false
+    );
+    assert_eq!(tool(&pool, "get_trial_balance", Value::Null).await["isError"], false);
+    assert_eq!(tool(&pool, "get_trial_balance", json!({})).await["isError"], false);
+    // A tool that does not exist is still a protocol error.
+    assert_eq!(call(&pool, 2, "tools/call", json!({ "name": "nope", "arguments": { "x": 1 } })).await["error"]["code"], -32602);
+}
+
+/// Issue #479: numbered accounts first by number, then names ignoring case; rows carry their id.
+#[tokio::test]
+async fn trial_balance_lists_accounts_in_chart_order() {
+    let pool = test_pool().await;
+    let checking = account(&pool, "1010").await;
+    let mut made = Vec::new();
+    for (name, number) in [("Website", None), ("bad debt", None), ("Zebra", Some("6950")), ("Advertising", None)] {
+        let id = new_account(&pool, name, number, "EXPENSE", None).await;
+        post(&pool, "2026-01-05", id, checking, 1_000).await;
+        made.push(id);
+    }
+    let tb = tool(&pool, "get_trial_balance", json!({ "asOf": "2026-12-31" })).await["structuredContent"].clone();
+    let expenses: Vec<(&str, i64)> = tb["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["accountType"] == "Expense")
+        .map(|r| (r["account"].as_str().unwrap(), r["accountId"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(expenses, [("Zebra", made[2]), ("Advertising", made[3]), ("bad debt", made[1]), ("Website", made[0])]);
 }

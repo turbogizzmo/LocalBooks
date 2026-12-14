@@ -20,6 +20,16 @@ becomes its release notes on GitHub and in the app's update window (see
   inside the aging groups without saying so, so the invoices listed didn't add up to the total.
   The groups now hold invoices only, unused credit and the net amount are shown beside them, and
   the answer says when receivables differ from the Accounts Receivable balance in the ledger.
+- **The AI assistant's profit and loss reads like the statement.** Each part now has its own
+  figure: income, cost of goods sold, gross profit, operating expenses, net operating income,
+  other income, other expenses and net income. Before, "revenue" included other income while
+  gross profit left it out, and "expenses" included cost of goods sold. Every account row has an
+  amount, its full name and its section; a parent account with nothing posted to it used to come
+  back with no amount. Asking with only an end date works, and starts at that date's fiscal year.
+- **A misspelled request to the AI connection is an error, not today's answer.** An argument a
+  tool doesn't take (`asof` for `asOf`) was ignored, so the assistant got today's figures and
+  couldn't tell. The trial balance also lists numbered accounts first and sorts names without
+  regard to capital letters.
 
 ## [0.17.0]
 
