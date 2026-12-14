@@ -847,19 +847,12 @@ pub async fn invoice_detail(pool: &SqlitePool, invoice_id: i64) -> Result<Invoic
     Ok(InvoiceDetail { invoice, items, payments, details, form_lines })
 }
 
-/// Groups open invoice balances (home currency, i.e. the A/R still on the books) by days past due.
+/// Groups what customers owed as of a date by days past due: each invoice's balance after the
+/// payments and credits dated on or before `as_of`, and credit not yet used by then (negative), as
+/// Reports › A/R Aging shows it ([`crate::report_center::aging`]). Documents dated later are left out.
 pub async fn ar_aging(pool: &SqlitePool, as_of: NaiveDate) -> Result<ArAging, String> {
-    // Open invoices by due date, and credit not yet used (negative) by the credit memo's date.
-    let open: Vec<(NaiveDate, Cents)> = sqlx::query_as(
-        "SELECT i.due_date, b.home_open_cents FROM invoices i JOIN v_invoice_balances b ON b.invoice_id = i.id
-         WHERE i.status IN ('UNPAID', 'PARTIAL') AND i.is_voided = 0
-         UNION ALL
-         SELECT m.credit_date, -b.remaining_cents FROM credit_memos m JOIN v_credit_memo_balances b ON b.credit_memo_id = m.id
-         WHERE b.remaining_cents > 0",
-    )
-    .fetch_all(pool)
-    .await
-    .map_err(db_err)?;
+    let report = crate::report_center::aging(pool, false, as_of).await?;
+    let open = report.items.iter().map(|item| (item.days_past_due, item.open_cents));
 
     let mut buckets = vec![
         AgingBucket { key: "current", label: "Current", invoice_count: 0, amount_cents: Cents::ZERO },
@@ -870,8 +863,7 @@ pub async fn ar_aging(pool: &SqlitePool, as_of: NaiveDate) -> Result<ArAging, St
     let overflow = || "AGING_OVERFLOW: open receivables are too large to add up".to_string();
     let mut total_cents = Cents::ZERO;
     let mut unused_credit_cents = Cents::ZERO;
-    for (due, balance) in open {
-        let days_overdue = (as_of - due).num_days();
+    for (days_overdue, balance) in open {
         let idx = match days_overdue {
             d if d <= 0 => 0,
             1..=30 => 1,
