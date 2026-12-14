@@ -454,7 +454,8 @@ Caveats:
 - **Code signing:** macOS builds are ad-hoc signed (`signingIdentity: "-"`) but not notarized, so
   Gatekeeper asks testers to choose *Open Anyway* once; Windows SmartScreen asks them to choose
   *Run anyway*. Notarizing with an Apple Developer ID and signing Windows installers removes those
-  prompts.
+  prompts. The release build signs the Windows installers with Azure Artifact Signing once the
+  account is set up: [docs/dev/code-signing.md](docs/dev/code-signing.md).
 - **Headless macOS builds:** the DMG step scripts Finder to lay out the window. In CI or over SSH,
   build with `CI=true npm run tauri build` to skip that styling.
 - Apple Silicon and Intel produce separate binaries; add `--target universal-apple-darwin` for a

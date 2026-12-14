@@ -7,6 +7,8 @@
 #                release's tauri.conf.json (unchanged since the previous release), latest.json lists
 #                each platform, and its URLs download those same signed files. On macOS,
 #                `codesign --verify` of the app is reported (unsigned for now, so never a failure).
+#                On Windows, each installer's code signature is reported; once a release has
+#                shipped signed, an unsigned or untimestamped installer fails the check.
 #   Upgrade      the test companies are seeded by the PREVIOUS release (its seeder, built from its
 #                tag), then the new release's hidden `--check-file` opens a copy of each: upgrade
 #                with its pre-upgrade copy, then the file check-up. Balances must not change.
@@ -210,6 +212,37 @@ jobs:
           python -I .github/release-check/release_check.py artifacts
           --release-dir "$WORK/release" --platform ${{ matrix.platform }} --version "${{ needs.plan.outputs.version }}"
           --config "$WORK/tauri.conf.$TAG.json" --previous-config "$WORK/tauri.conf.$PREVIOUS.json"
+
+      - name: Code signature (Windows)
+        # Reports each installer's Authenticode signature. It becomes a gate by itself: when the
+        # previous release's installer was signed, this release's installers must be too, with a
+        # timestamp (the certificates last three days). Setup: docs/dev/code-signing.md.
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          function Test-Signed($path) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $path
+            [pscustomobject]@{
+              Name = Split-Path $path -Leaf
+              Ok = ($sig.Status -eq 'Valid') -and ($null -ne $sig.TimeStamperCertificate)
+              Detail = if ($sig.Status -ne 'Valid') { "$($sig.Status)" } elseif ($null -eq $sig.TimeStamperCertificate) { 'signed, no timestamp' } else { "signed by $($sig.SignerCertificate.Subject)" }
+            }
+          }
+          $previous = @(Get-ChildItem "$env:WORK/previous" -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.exe', '.msi' } | ForEach-Object { Test-Signed $_.FullName })
+          $current = @(Get-ChildItem "$env:WORK/release" -File | Where-Object { $_.Extension -in '.exe', '.msi' } | ForEach-Object { Test-Signed $_.FullName })
+          $required = @($previous | Where-Object Ok).Count -gt 0
+          $lines = @('### Code signature (Windows)', '')
+          $failed = 0
+          foreach ($item in $current) {
+            if ($item.Ok) { $lines += "- ``$($item.Name)``: $($item.Detail) ✅" }
+            elseif ($required) { $lines += "- ``$($item.Name)``: $($item.Detail) ❌ ($env:PREVIOUS was signed)"; $failed++; Write-Output "::error::$($item.Name) is not validly signed ($($item.Detail)), but $env:PREVIOUS was." }
+            else { $lines += "- ``$($item.Name)``: $($item.Detail) ⚠️ (not a failure until a release has shipped signed)" }
+          }
+          if ($current.Count -eq 0) { $lines += '- no .exe or .msi in the release ❌'; $failed++ }
+          $lines += ''
+          $lines -join "`n" | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
+          $lines | Write-Output
+          if ($failed -gt 0) { exit 1 }
 
       - name: Install Linux dependencies
         # A stuck package mirror once held a release build for an hour: fail fast, then re-run.

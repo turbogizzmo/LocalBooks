@@ -26,8 +26,10 @@
 # published: the "Find the release" step hands tauri-action the existing release (draft or
 # published), and latest.json keeps the other platforms' entries. Procedure: docs/dev/releasing.md.
 #
-# Code signing is not configured: macOS Gatekeeper and Windows SmartScreen will warn on the
-# resulting installers until Apple Developer ID / Windows signing secrets are added.
+# Code signing: Windows installers are signed with Azure Artifact Signing once the repository
+# variable AZURE_SIGNING_ENDPOINT is set (setup: docs/dev/code-signing.md); until then they are
+# unsigned and the Windows build says so. macOS is not signed with a Developer ID yet, so Gatekeeper
+# still warns.
 
 name: Release
 
@@ -376,6 +378,46 @@ jobs:
           })().catch((e) => { console.log(`::error::${e.message}`); process.exit(1); });
           JS
 
+      - name: Set up Windows code signing
+        # Writes the --config for the build below. On Windows, when the repository variable
+        # AZURE_SIGNING_ENDPOINT is set, that config gains a signCommand: Tauri then signs the app,
+        # the installers and the uninstaller with Azure Artifact Signing before it writes the
+        # updater signatures, so the .sig files and latest.json cover the signed files.
+        # Setup and the names used here: docs/dev/code-signing.md.
+        id: signing
+        shell: bash
+        env:
+          ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          PROFILE: ${{ vars.AZURE_SIGNING_CERTIFICATE_PROFILE }}
+          HAS_CREDENTIALS: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' }}
+          # Pinned: this tool runs with the signing credentials in its environment.
+          SIGNING_CLI_VERSION: 0.12.0
+        run: |
+          config='{"build":{"beforeBuildCommand":""}}'
+          enabled=false
+          if [ "$RUNNER_OS" = Windows ]; then
+            if [ -z "$ENDPOINT" ]; then
+              echo "::warning::Windows code signing is not set up (repository variable AZURE_SIGNING_ENDPOINT is empty): these installers are unsigned. See docs/dev/code-signing.md."
+            else
+              # The three values go into a command line, so accept only what Azure's own names allow.
+              if ! [[ "$ENDPOINT" =~ ^https://[a-z0-9]+\.codesigning\.azure\.net/?$ ]]; then
+                echo "::error::AZURE_SIGNING_ENDPOINT must look like https://eus.codesigning.azure.net"; exit 1
+              fi
+              if ! [[ "$ACCOUNT" =~ ^[A-Za-z0-9-]+$ && "$PROFILE" =~ ^[A-Za-z0-9-]+$ ]]; then
+                echo "::error::Set the repository variables AZURE_SIGNING_ACCOUNT and AZURE_SIGNING_CERTIFICATE_PROFILE (letters, digits and hyphens)."; exit 1
+              fi
+              if [ "$HAS_CREDENTIALS" != true ]; then
+                echo "::error::Add the secrets AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_CLIENT_SECRET to the release environment."; exit 1
+              fi
+              cargo install artifact-signing-cli --locked --version "$SIGNING_CLI_VERSION"
+              config=$(printf '{"build":{"beforeBuildCommand":""},"bundle":{"windows":{"signCommand":"artifact-signing-cli -e %s -a %s -c %s -d Tillhouse %%1"}}}' "$ENDPOINT" "$ACCOUNT" "$PROFILE")
+              enabled=true
+            fi
+          fi
+          echo "config=$config" >> "$GITHUB_OUTPUT"
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+
       - name: Build and package with Tauri
         id: tauri
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
@@ -384,6 +426,10 @@ jobs:
           # Signs the update bundles; the matching public key is in tauri.conf.json.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Read by the Windows signCommand (artifact-signing-cli); empty on the other platforms.
+          AZURE_CLIENT_ID: ${{ steps.signing.outputs.enabled == 'true' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_TENANT_ID: ${{ steps.signing.outputs.enabled == 'true' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ steps.signing.outputs.enabled == 'true' && secrets.AZURE_CLIENT_SECRET || '' }}
         with:
           # Only tag builds create a release; manual branch builds upload workflow artifacts below.
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
@@ -409,8 +455,7 @@ jobs:
             Already installed? Tillhouse offers this update on its own (or Settings › Updates ›
             Check for updates), and saves a copy of your company file before upgrading it.
 
-            These builds are not code-signed yet: macOS may require right-click → Open the first
-            time, and Windows SmartScreen may ask you to confirm (More info → Run anyway).
+            ${{ vars.AZURE_SIGNING_ENDPOINT != '' && 'The Windows installers are code-signed; Windows SmartScreen may still ask you to confirm (More info → Run anyway) until the signature has built up a reputation. The macOS build is not code-signed yet and may require right-click → Open the first time.' || 'These builds are not code-signed yet: macOS may require right-click → Open the first time, and Windows SmartScreen may ask you to confirm (More info → Run anyway).' }}
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           uploadUpdaterJson: true
@@ -419,9 +464,34 @@ jobs:
           updaterJsonPreferNsis: true
           uploadWorkflowArtifacts: false
           retryAttempts: 1
-          # The frontend was built above without secrets; skip beforeBuildCommand (npm run build) so
-          # Vite and Tailwind do not run again with the signing key in the environment.
-          args: ${{ matrix.args }} --verbose --config '{"build":{"beforeBuildCommand":""}}'
+          # The frontend was built above without secrets; the config from "Set up Windows code
+          # signing" skips beforeBuildCommand (npm run build) so Vite and Tailwind do not run again
+          # with the signing keys in the environment, and on Windows adds the signCommand.
+          args: ${{ matrix.args }} --verbose --config '${{ steps.signing.outputs.config }}'
+
+      - name: Check the Windows installers are signed
+        # Every installer must carry a valid, timestamped signature: the certificates last three
+        # days, so a signature without a timestamp would stop verifying within the week.
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          ARTIFACT_PATHS: ${{ steps.tauri.outputs.artifactPaths }}
+        shell: pwsh
+        run: |
+          $installers = @($env:ARTIFACT_PATHS | ConvertFrom-Json | Where-Object { $_ -match '\.(exe|msi)$' })
+          if ($installers.Count -eq 0) { Write-Output "::error::The build reported no .exe or .msi installer."; exit 1 }
+          $bad = 0
+          foreach ($path in $installers) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $path
+            $name = Split-Path $path -Leaf
+            if ($sig.Status -ne 'Valid') {
+              Write-Output "::error::$name is not validly signed: $($sig.Status) $($sig.StatusMessage)"; $bad++
+            } elseif ($null -eq $sig.TimeStamperCertificate) {
+              Write-Output "::error::$name is signed but has no timestamp."; $bad++
+            } else {
+              Write-Output "${name}: signed by $($sig.SignerCertificate.Subject)"
+            }
+          }
+          if ($bad -gt 0) { exit 1 }
 
       - name: Check latest.json kept every platform
         # tauri-action merges this build's platforms into the release's latest.json. Fail if an
