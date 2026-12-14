@@ -6,6 +6,12 @@ becomes its release notes on GitHub and in the app's update window (see
 
 ## [Unreleased]
 
+## [0.17.1]
+
+0.17.0 was never published, so this update also brings its changes: progress invoicing, the
+Subledgers vs. ledger check in Clean Up Books, QuickBooks Online import from one file, and daily
+backups for every company. They are listed under 0.17.0 in the changelog.
+
 - **Security: newer spreadsheet, email and JSON libraries.** The library that reads Excel and
   OpenDocument files (calamine 0.39) no longer crashes or runs out of memory on a damaged or
   crafted spreadsheet. The email library (lettre 0.11.26) and the JSON library (serde_json 1.0.157)

@@ -4,6 +4,13 @@ The newest changes first, in plain words, with a link to the steps for each. Til
 new version when it starts (or check in **Settings › Updates**). The full list, including fixes, is in
 the [release notes](https://github.com/turbogizzmo/LocalBooks/blob/main/CHANGELOG.md).
 
+## 0.17.1
+
+- **An AI assistant reads your books more accurately**: overdue receivables for a past date show
+  what was owed then, unused customer credit is shown beside the invoices, and profit and loss
+  comes with a figure for each part of the statement. [Connect an AI assistant](ai-assistant.md#what-the-assistant-can-read)
+- **Security updates** to the libraries that read spreadsheets and send email.
+
 ## 0.17.0
 
 - **Invoice an estimate in parts (progress invoicing)**: bill a percentage of an estimate, or a
