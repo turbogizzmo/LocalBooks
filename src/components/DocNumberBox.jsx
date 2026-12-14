@@ -11,14 +11,19 @@ import { numberTaken, readDocNumber } from '../lib/docNumbers.js';
  * Numbers are used once per kind of form (`doc_numbers.rs`). Saving with a number that is already
  * used says what uses it and offers the next free number instead; Cancel goes back to the box.
  *
+ * A saved invoice opened to edit shows its own number (`edit`), and typing another renumbers it when
+ * the changes are saved: that is how a number recorded wrong is corrected.
+ *
  * `kind`: INVOICE, ESTIMATE, SALES_RECEIPT, CREDIT_MEMO or SALES_ORDER. `noun`: "Invoice" and so on.
  */
 export function useDocNumber(kind, noun) {
   const next = useLedgerQuery(() => api.getNextDocumentNumber(kind));
   // What was typed; null while the box shows the next number.
   const [typed, setTyped] = useState(null);
+  // The number of the saved form being edited; null on a new form.
+  const [own, setOwn] = useState(null);
   const inputRef = useRef(null);
-  const text = typed ?? (next.data == null ? '' : String(next.data));
+  const text = typed ?? (own !== null ? String(own) : next.data == null ? '' : String(next.data));
 
   return {
     noun,
@@ -26,15 +31,25 @@ export function useDocNumber(kind, noun) {
     text,
     setText: setTyped,
     /** Back to the next number: a new form, a duplicate, or after saving. */
-    reset: () => setTyped(null),
+    reset: () => {
+      setTyped(null);
+      setOwn(null);
+    },
+    /** A saved form opened to edit: the box shows its number, which may be changed. */
+    edit: (number) => {
+      setTyped(null);
+      setOwn(number);
+    },
     /**
      * Before saving: `{ value }` is the number to save under (null takes the next one), `{ error }`
      * what to tell the person; `{ cancelled: true }` when they chose to change a number in use.
      */
     async resolve() {
-      if (typed === null) return { value: null };
+      if (typed === null) return { value: own };
       const read = readDocNumber(typed, noun);
-      if (read.error || read.value === null) return read;
+      if (read.error) return read;
+      // Blank or its own number again: an edited form keeps its number (a new one takes the next).
+      if (read.value === null || read.value === own) return { value: own };
       const problem = await api.getDocumentNumberProblem(kind, read.value);
       if (!problem) return read;
       const taken = numberTaken(problem);

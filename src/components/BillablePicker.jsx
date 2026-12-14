@@ -177,15 +177,76 @@ export function BillableSummary({ chosen, chosenTime, totals }) {
   );
 }
 
+const countOf = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Why a cost the person expects isn't in the list (`billable_costs::not_offered`): costs entered
+ * for this customer or job with Bill? unticked, and billable costs and time entered for one of
+ * its jobs or for the customer its job belongs to. Renders nothing when there are none.
+ */
+export function NotOfferedNote({ customerName, notOffered }) {
+  if (!notOffered || (notOffered.unmarkedCount === 0 && notOffered.elsewhere.length === 0)) return null;
+  const { unmarked, unmarkedCount, elsewhere } = notOffered;
+  return (
+    <div className="border-t border-qb-border bg-qb-canvas px-3 py-2 text-sm" role="note" aria-label="Costs not listed">
+      {elsewhere.length > 0 && (
+        <p>
+          <span className="font-semibold">Entered for another name: </span>
+          {elsewhere
+            .map((e) => `${e.customerName} has ${[e.costs ? countOf(e.costs, 'unbilled cost', 'unbilled costs') : null, e.time ? countOf(e.time, 'unbilled time entry', 'unbilled time entries') : null].filter(Boolean).join(' and ')}`)
+            .join('; ')}
+          . A cost is billed to the customer or job it was entered for: choose that name in Customer:Job on the invoice to bill it.
+        </p>
+      )}
+      {unmarkedCount > 0 && (
+        <>
+          <p className={elsewhere.length > 0 ? 'mt-2' : undefined}>
+            <span className="font-semibold">Not marked billable: </span>
+            {countOf(unmarkedCount, 'cost', 'costs')} for {customerName} {unmarkedCount === 1 ? 'has' : 'have'} Bill? unticked, so {unmarkedCount === 1 ? 'it isn’t' : 'they aren’t'} listed above. To bill
+            one, open the check, expense, card charge or bill, tick <span className="font-semibold">Bill?</span> on its line and save, then come back here. Preferences › Time &amp; Expenses can tick
+            Bill? for you on new costs.
+          </p>
+          <table className="qb-grid mt-1">
+            <thead>
+              <tr>
+                <th className="qb-grid-head">Date</th>
+                <th className="qb-grid-head">Source</th>
+                <th className="qb-grid-head">Vendor</th>
+                <th className="qb-grid-head">Account</th>
+                <th className="qb-grid-head">Description</th>
+                <th className="qb-grid-head text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {unmarked.map((c) => (
+                <tr key={costKey(c)} className="qb-grid-row text-qb-ink-muted">
+                  <td className="qb-grid-cell">{formatDate(c.date)}</td>
+                  <td className="qb-grid-cell">{c.source === 'BILL' ? 'Bill' : c.source === 'CHARGE' ? 'Charge' : 'Check / expense'}</td>
+                  <td className="qb-grid-cell">{c.vendorName ?? '—'}</td>
+                  <td className="qb-grid-cell">{c.accountName}</td>
+                  <td className="qb-grid-cell">{c.memo ?? ''}</td>
+                  <td className="qb-grid-cell num">{formatMoney(c.amountCents, c.currencyCode)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {unmarkedCount > unmarked.length && <p className="mt-1 text-xs text-qb-ink-muted">The latest {unmarked.length} of {unmarkedCount} are shown.</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** The unbilled costs and time of one customer or job, loaded when `customerId` is set. */
 export function useUnbilled(customerId) {
-  const [state, setState] = useState({ customerId: null, costs: [], time: [], loaded: false, error: null });
+  const [state, setState] = useState({ customerId: null, costs: [], time: [], notOffered: null, loaded: false, error: null });
   useEffect(() => {
-    if (customerId == null) return setState({ customerId: null, costs: [], time: [], loaded: false, error: null });
+    if (customerId == null) return setState({ customerId: null, costs: [], time: [], notOffered: null, loaded: false, error: null });
     let live = true;
-    Promise.all([api.listUnbilledCosts(customerId), api.listUnbilledTime(customerId)]).then(
-      ([costs, time]) => live && setState({ customerId, costs, time, loaded: true, error: null }),
-      (err) => live && setState({ customerId, costs: [], time: [], loaded: true, error: errorText(err) }),
+    // What the lists leave out is an explanation only: the lists still show if it can't be read.
+    Promise.all([api.listUnbilledCosts(customerId), api.listUnbilledTime(customerId), api.getCostsNotOffered(customerId).catch(() => null)]).then(
+      ([costs, time, notOffered]) => live && setState({ customerId, costs, time, notOffered, loaded: true, error: null }),
+      (err) => live && setState({ customerId, costs: [], time: [], notOffered: null, loaded: true, error: errorText(err) }),
     );
     return () => {
       live = false;
@@ -249,6 +310,7 @@ function PickerBody({ customerId, customerName, unbilled, defaults, initial, onA
       {unbilled.error && <Notice kind="error" text={unbilled.error} />}
       <div className="min-h-0 flex-1 overflow-auto scrollbar-thin">
         <BillableTables shown={unbilled.costs} shownTime={unbilled.time} picks={picks} milli={milli} />
+        <NotOfferedNote customerName={customerName} notOffered={unbilled.notOffered} />
       </div>
       <div className="flex items-center gap-3 border-t border-qb-border px-3 py-1.5">
         <BillableSummary chosen={picks.chosen} chosenTime={picks.chosenTime} totals={totals} />

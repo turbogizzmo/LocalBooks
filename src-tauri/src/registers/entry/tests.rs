@@ -13,7 +13,7 @@ fn d(text: &str) -> NaiveDate {
 }
 
 fn split(account_id: i64, amount_cents: i64) -> RegisterSplit {
-    RegisterSplit { account_id, amount_cents, memo: None, class_id: None, customer_id: None }
+    RegisterSplit { account_id, amount_cents, memo: None, class_id: None, customer_id: None, billable: None }
 }
 
 fn row(account_id: i64, side: RegisterSide, payee: Option<&str>, number: Option<&str>, lines: Vec<RegisterSplit>) -> RegisterEntryInput {
@@ -381,4 +381,23 @@ async fn a_payment_to_a_name_not_on_the_list_is_refused_not_added() {
     // An other name (Expenses › Other Names) is on the list too.
     sqlx::query("INSERT INTO other_names (name) VALUES ('Petty Cash Fund')").execute(&pool).await.unwrap();
     post_register_entry(&pool, row(checking, RegisterSide::Payment, Some("petty cash fund"), None, vec![split(rent, 1_000)])).await.unwrap();
+}
+
+/// A card charge typed in the credit card register with Splits…: the Bill? box on a line for a
+/// customer is kept, so the charge is listed to invoice (a tester's ticked charge never was).
+#[tokio::test]
+async fn a_register_charge_ticked_bill_is_a_billable_cost() {
+    let pool = test_pool().await;
+    let supplies = account(&pool, "6250").await;
+    let card = account(&pool, "2100").await;
+    let acme = crate::sales::create_customer(&pool, "Acme", None).await.unwrap().id;
+    crate::expenses::create_vendor(&pool, "Harbor Hardware", None).await.unwrap();
+    let line = |billable| RegisterSplit { customer_id: Some(acme), billable, ..split(supplies, 20_000) };
+
+    // Ticked: billable. Unticked, or left alone with the preference off: not.
+    for billable in [Some(true), Some(false), None] {
+        post_register_entry(&pool, row(card, RegisterSide::Charge, Some("Harbor Hardware"), None, vec![line(billable)])).await.unwrap();
+    }
+    let unbilled = crate::billable_costs::list_unbilled(&pool, Some(acme)).await.unwrap();
+    assert_eq!(unbilled.iter().map(|c| (c.source.as_str(), c.amount_cents)).collect::<Vec<_>>(), [("EXPENSE", 20_000)]);
 }

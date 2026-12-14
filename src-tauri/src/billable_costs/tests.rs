@@ -552,3 +552,58 @@ async fn a_charge_line_on_a_bill_or_check_is_billed_on_to_its_job() {
 fn json_true() -> serde_json::Value {
     serde_json::Value::Bool(true)
 }
+
+/// "Add billable costs… shows nothing" (a tester's card charge): what the list leaves out is
+/// reported with the reason, so the form can say why and what to do.
+#[tokio::test]
+async fn costs_the_list_leaves_out_are_reported_with_the_reason() {
+    let pool = test_pool().await;
+    let (checking, supplies, rent) = (account(&pool, "1010").await, account(&pool, "6250").await, account(&pool, "6300").await);
+    let acme = crate::sales::create_customer(&pool, "Acme", None).await.unwrap().id;
+    let kitchen = crate::sales::create_customer(&pool, "Acme:Kitchen", None).await.unwrap().id;
+    let other = crate::sales::create_customer(&pool, "Bayside", None).await.unwrap().id;
+
+    // Nothing entered: nothing to explain.
+    assert_eq!(not_offered(&pool, acme).await.unwrap(), NotOffered { unmarked: Vec::new(), unmarked_count: 0, elsewhere: Vec::new() });
+
+    // For Acme with Bill? unticked; for its job and for another customer, billable.
+    crate::expenses::post_expense(&pool, check(checking, supplies, rent, acme, Some(false))).await.unwrap();
+    crate::expenses::post_expense(&pool, check(checking, supplies, rent, kitchen, Some(true))).await.unwrap();
+    crate::expenses::post_expense(&pool, check(checking, supplies, rent, other, Some(true))).await.unwrap();
+    assert!(list_unbilled(&pool, Some(acme)).await.unwrap().is_empty());
+
+    let acme_misses = not_offered(&pool, acme).await.unwrap();
+    assert_eq!(acme_misses.unmarked_count, 1);
+    assert_eq!(
+        acme_misses.unmarked.iter().map(|c| (c.source.as_str(), c.vendor_name.as_deref(), c.memo.as_deref(), c.amount_cents)).collect::<Vec<_>>(),
+        [("EXPENSE", Some("Harbor Hardware"), Some("Lumber"), 20_000)]
+    );
+    assert_eq!(acme_misses.elsewhere, [BillableElsewhere { customer_id: kitchen, customer_name: "Acme:Kitchen".into(), costs: 1, time: 0 }]);
+
+    // From the job, the customer it belongs to is the other name; Acme has nothing billable, so it isn't named.
+    let kitchen_misses = not_offered(&pool, kitchen).await.unwrap();
+    assert_eq!((kitchen_misses.unmarked_count, kitchen_misses.elsewhere.len()), (0, 0));
+    crate::expenses::post_expense(&pool, check(checking, supplies, rent, acme, Some(true))).await.unwrap();
+    assert_eq!(
+        not_offered(&pool, kitchen).await.unwrap().elsewhere,
+        [BillableElsewhere { customer_id: acme, customer_name: "Acme".into(), costs: 1, time: 0 }]
+    );
+
+    // Once the job's cost is billed it is no longer reported.
+    let cost = list_unbilled(&pool, Some(kitchen)).await.unwrap().remove(0);
+    bill_costs(
+        &pool,
+        BillCostsInput {
+            customer_id: kitchen,
+            costs: vec![CostRef { source: cost.source, line_id: cost.line_id }],
+            time: Vec::new(),
+            issue_date: d(10),
+            due_date: d(31),
+            markup_percent: None,
+            tax_rate_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(not_offered(&pool, acme).await.unwrap().elsewhere.is_empty());
+}

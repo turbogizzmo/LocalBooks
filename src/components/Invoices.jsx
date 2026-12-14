@@ -32,8 +32,9 @@ import { useOpenFromList, useUnsavedChanges, useWindowContent } from '../lib/win
 import NameField from './NameField.jsx';
 import DocNumberBox, { useDocNumber } from './DocNumberBox.jsx';
 
-// Saving changes voids the posted invoice and posts the corrected one under the same number.
-const EDITED_NUMBER = 'An edited invoice keeps its number.';
+// Saving changes voids the posted invoice and posts the corrected one under the same number, or
+// under the number typed here.
+const EDITED_NUMBER = 'This invoice’s number. To correct it, type the right number and save.';
 import { askConfirm } from '../lib/dialogs.jsx';
 import { PrintLaterBox, usePrintLater } from './PrintLater.jsx';
 import DateBox from './DateBox.jsx';
@@ -1121,6 +1122,8 @@ export default function Invoices({ accounts, intent }) {
     rate: currency ? rate.trim() : '',
     sales: sales.payload(),
     formClass: formClass.formClass,
+    // A corrected number is a change to save.
+    number: editing ? invoiceNumber.text.trim() : '',
   });
   // A loaded invoice's baseline is taken once its fields have settled (the render after loading).
   useEffect(() => {
@@ -1221,6 +1224,7 @@ export default function Invoices({ accounts, intent }) {
         // Payments and credits applied stay applied to the edited version (see appliedText).
         const applied = invoice.amountPaidCents > 0 ? formatMoney(invoice.amountPaidCents, invoice.currencyCode) : null;
         setEditing({ id: invoice.id, number: invoice.invoiceNumber, customer: invoice.customerName, applied, appliedCents: invoice.amountPaidCents ?? 0 });
+        invoiceNumber.edit(invoice.invoiceNumber);
         // Cleared so the effect above records what was loaded, and closing the window or stepping
         // with Previous / Next asks only once something has changed.
         setBaseline(null);
@@ -1264,6 +1268,7 @@ export default function Invoices({ accounts, intent }) {
     const { items, storedForm } = invoiceDocument(p);
     setReceiving(false);
     setEditing(null);
+    invoiceNumber.reset();
     setBaseline(null);
     setFromEstimate(null);
     setFromOrder(null);
@@ -1402,12 +1407,11 @@ export default function Invoices({ accounts, intent }) {
         return;
       }
       if (mode === 'memorize') return setMemorizing(input);
-      if (!editing) {
-        const chosen = await invoiceNumber.resolve();
-        if (chosen.cancelled) return;
-        if (chosen.error) return setNotice({ kind: 'error', text: chosen.error });
-        input.invoiceNumber = chosen.value;
-      }
+      // A new invoice's number, or an edited invoice's own or corrected one.
+      const chosen = await invoiceNumber.resolve();
+      if (chosen.cancelled) return;
+      if (chosen.error) return setNotice({ kind: 'error', text: chosen.error });
+      input.invoiceNumber = chosen.value;
       // A credit limit warns; it never stops the sale.
       const homeTotal = currency ? toHomeCents(total, parseRateE6(rate)) : total;
       const over = await api.checkCreditLimit(input.customerName, homeTotal, editing?.id ?? null);
@@ -1422,7 +1426,13 @@ export default function Invoices({ accounts, intent }) {
       }
       if (editing) {
         await api.replaceInvoice(editing.id, input, appliedText);
-        setNotice({ kind: 'success', text: `Invoice #${editing.number} replaced: the original is voided and the edited invoice is posted.` });
+        const renumbered = chosen.value !== null && chosen.value !== editing.number;
+        setNotice({
+          kind: 'success',
+          text: renumbered
+            ? `Invoice #${editing.number} is now invoice #${chosen.value}: the original is voided and the edited invoice is posted under the new number.`
+            : `Invoice #${editing.number} replaced: the original is voided and the edited invoice is posted.`,
+        });
         reset();
         return true;
       }
@@ -1589,7 +1599,7 @@ export default function Invoices({ accounts, intent }) {
       {editing && (
         <Notice
           kind="info"
-          text={`Editing invoice #${editing.number}. ${appliedText ? `${appliedText} ` : ''}Saving voids the original and posts this version under a new number; both stay in the audit trail.`}
+          text={`Editing invoice #${editing.number}. ${appliedText ? `${appliedText} ` : ''}Saving voids the original and posts this version under the same number; both stay in the audit trail. To correct the number, change Invoice # and save.`}
           onDismiss={reset}
         />
       )}
@@ -1638,7 +1648,7 @@ export default function Invoices({ accounts, intent }) {
               }}
             />
           </label>
-          <DocNumberBox number={invoiceNumber} fixed={editing ? editing.number : null} title={editing ? EDITED_NUMBER : undefined} />
+          <DocNumberBox number={invoiceNumber} fixed={editing && current?.isVoided ? editing.number : null} title={editing ? EDITED_NUMBER : undefined} />
           <label>
             <span className="qb-label">Terms</span>
             <TermsSelect
