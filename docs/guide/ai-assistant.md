@@ -24,6 +24,19 @@ Access is off until an Admin turns it on.
 1. Click **Copy JSON**.
 2. Paste it into the client's MCP configuration, as described in that client's documentation.
 
+## What the assistant can read
+
+Amounts come back as whole cents in your home currency.
+
+- **Overdue receivables** (`get_overdue_aging_metrics`): what customers owed on a date, grouped as
+  current, 1–30, 31–60 and 61+ days past due, with the 10 most overdue invoices. For a past date
+  it shows what was open then: invoices written later are left out, and payments received later
+  aren't taken off. It's the same balance as **Reports › A/R Aging**, and counts days the way
+  **Preferences › Reports & Graphs** sets aging. Credit a customer hasn't used yet is shown
+  beside the invoices, not subtracted inside the groups. The answer also carries the Accounts
+  Receivable balance from the ledger and says when the two differ; **Accounting › Clean Up Books ›
+  Subledgers vs. ledger** shows what's behind a difference.
+
 ## Keep it private
 
 - The server only answers on this computer and refuses requests from web pages.

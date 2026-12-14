@@ -11,6 +11,15 @@ becomes its release notes on GitHub and in the app's update window (see
   crafted spreadsheet. The email library (lettre 0.11.26) and the JSON library (serde_json 1.0.157)
   are updated for their own advisories. Tauri, the framework the app's window runs in, moves to
   2.13.
+- **Overdue receivables for a past date show what was owed then.** When an AI assistant asked
+  for overdue receivables as of an earlier date, it got today's balances: an invoice written
+  later was counted and a payment received later was already taken off. The answer now matches
+  Reports › A/R Aging for that date. The receivables aging summary in the app uses the same
+  figures, so an invoice or payment dated after today no longer changes it.
+- **The AI assistant's overdue receivables add up.** Credit a customer hasn't used was subtracted
+  inside the aging groups without saying so, so the invoices listed didn't add up to the total.
+  The groups now hold invoices only, unused credit and the net amount are shown beside them, and
+  the answer says when receivables differ from the Accounts Receivable balance in the ledger.
 
 ## [0.17.0]
 

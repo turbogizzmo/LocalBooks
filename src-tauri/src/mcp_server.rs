@@ -30,7 +30,8 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::export_engine::plain_amount;
 use crate::ledger::db_err;
-use crate::{invoices, preferences, statements};
+use crate::money::Cents;
+use crate::{preferences, report_center, statements};
 
 pub const DEFAULT_PORT: u16 = 8321;
 pub const ENDPOINT_PATH: &str = "/mcp";
@@ -143,11 +144,56 @@ fn tool_definitions() -> Value {
         {
             "name": "get_overdue_aging_metrics",
             "title": "Overdue receivables aging",
-            "description": "Open customer invoices grouped by days past due (current, 1-30, 31-60, 61+) as of asOf (default today), the overdue share of receivables, and the most overdue invoices. Amounts are integer cents in the home currency.",
+            "description": "What customers owed as of asOf (default today): open invoices grouped by days past due (current, 1-30, 31-60, 61+), the overdue share, and the 10 most overdue invoices. Balances are as of that date: later invoices are left out and later payments are not taken off. Buckets hold invoices only; credit not yet used is unusedCreditCents, and netReceivableCents is invoices less that credit. ledgerReceivableCents is the Accounts Receivable balance in the ledger on the same date and agreesWithLedger says whether the two match. Days are counted from the due date, or from the invoice date when the company's aging preference says so (agedFrom). Amounts are integer cents in the home currency.",
             "inputSchema": { "type": "object", "properties": { "asOf": date("Aging date, YYYY-MM-DD") }, "additionalProperties": false },
+            "outputSchema": aging_output_schema(),
             "annotations": read_only
         }
     ])
+}
+
+fn aging_output_schema() -> Value {
+    let cents = json!({ "type": "integer" });
+    json!({
+        "type": "object",
+        "properties": {
+            "asOf": { "type": "string", "format": "date" },
+            "agedFrom": { "type": "string", "enum": ["dueDate", "invoiceDate"] },
+            "totalOpenCents": cents,
+            "openInvoiceCount": { "type": "integer" },
+            "overdueCents": cents,
+            "overdueInvoiceCount": { "type": "integer" },
+            "overdueShareBasisPoints": { "type": "integer", "description": "Overdue share of open invoices in 1/100 of a percent" },
+            "unusedCreditCents": cents,
+            "netReceivableCents": cents,
+            "ledgerReceivableCents": cents,
+            "agreesWithLedger": { "type": "boolean" },
+            "buckets": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": { "bucket": { "type": "string" }, "label": { "type": "string" }, "invoiceCount": { "type": "integer" }, "amountCents": cents },
+                    "required": ["bucket", "label", "invoiceCount", "amountCents"]
+                }
+            },
+            "mostOverdue": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "invoiceNumber": { "type": ["integer", "string", "null"] },
+                        "customer": { "type": "string" },
+                        "invoiceDate": { "type": "string", "format": "date" },
+                        "dueDate": { "type": "string", "format": "date" },
+                        "daysOverdue": { "type": "integer" },
+                        "openCents": cents
+                    },
+                    "required": ["invoiceNumber", "customer", "dueDate", "daysOverdue", "openCents"]
+                }
+            }
+        },
+        "required": ["asOf", "totalOpenCents", "overdueCents", "overdueInvoiceCount", "overdueShareBasisPoints", "unusedCreditCents", "netReceivableCents", "ledgerReceivableCents", "agreesWithLedger", "buckets", "mostOverdue"]
+    })
 }
 
 fn date_arg(args: &Value, key: &str) -> Result<Option<NaiveDate>, String> {
@@ -230,49 +276,111 @@ async fn profit_and_loss(pool: &SqlitePool, args: &Value) -> Result<(Value, Stri
     Ok((data, text))
 }
 
+/// How many invoices `mostOverdue` lists.
+const MOST_OVERDUE_LIMIT: usize = 10;
+
+fn count_of(n: i64, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
+/// The Accounts Receivable accounts' balance in the ledger as of a date (home currency).
+async fn ledger_receivable(pool: &SqlitePool, as_of: NaiveDate) -> Result<Cents, String> {
+    sqlx::query_scalar(
+        "SELECT COALESCE(SUM(p.debit_cents - p.credit_cents), 0)
+         FROM v_posted_lines p JOIN chart_of_accounts a ON a.id = p.account_id
+         WHERE a.account_type = 'ACCOUNTS_RECEIVABLE' AND p.entry_date <= ?1",
+    )
+    .bind(as_of)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)
+}
+
 async fn overdue_aging(pool: &SqlitePool, args: &Value) -> Result<(Value, String), String> {
     let as_of = date_arg(args, "asOf")?.unwrap_or_else(|| Local::now().date_naive());
-    let aging = invoices::ar_aging(pool, as_of).await?;
-    let overdue: Vec<&invoices::AgingBucket> = aging.buckets.iter().filter(|b| b.key != "current").collect();
-    let overdue_cents =
-        crate::money::Cents::checked_sum(overdue.iter().map(|b| b.amount_cents)).ok_or("AGING_OVERFLOW: overdue receivables are too large to add up")?;
-    let overdue_count: i64 = overdue.iter().map(|b| b.invoice_count).sum();
-    // Integer basis points (1/100 of a percent), rounded half up, so no floating point is involved.
-    let share_bp =
-        if aging.total_cents.is_positive() { crate::ledger::mul_div_round(overdue_cents.get(), 10_000, aging.total_cents.get()).unwrap_or(0) } else { 0 };
+    let overflow = || "AGING_OVERFLOW: open receivables are too large to add up".to_string();
+    // Balances as of the date, the same figures as Reports › A/R Aging.
+    let report = report_center::aging(pool, false, as_of).await?;
 
-    let worst: Vec<(i64, String, NaiveDate, i64)> = sqlx::query_as(
-        "SELECT i.invoice_number, i.customer_name, i.due_date, b.home_open_cents
-         FROM invoices i JOIN v_invoice_balances b ON b.invoice_id = i.id
-         WHERE i.status IN ('UNPAID', 'PARTIAL') AND i.is_voided = 0 AND i.due_date < ?1
-         ORDER BY i.due_date, i.invoice_number LIMIT 10",
-    )
-    .bind(as_of.to_string())
-    .fetch_all(pool)
-    .await
-    .map_err(db_err)?;
-    let most_overdue: Vec<Value> = worst
+    // Invoices only in the buckets, so they add up to the invoices listed; credit not yet used
+    // (credit memos, payments not applied) is reported beside them.
+    let mut buckets = [
+        ("current", "Current", 0i64, Cents::ZERO),
+        ("days1To30", "1–30 days", 0, Cents::ZERO),
+        ("days31To60", "31–60 days", 0, Cents::ZERO),
+        ("days61Plus", "61+ days", 0, Cents::ZERO),
+    ];
+    let mut unused_credit = Cents::ZERO;
+    for item in &report.items {
+        if !item.open_cents.is_positive() {
+            unused_credit = unused_credit.checked_sub(item.open_cents).ok_or_else(overflow)?;
+            continue;
+        }
+        let bucket = &mut buckets[match item.days_past_due {
+            d if d <= 0 => 0,
+            1..=30 => 1,
+            31..=60 => 2,
+            _ => 3,
+        }];
+        bucket.2 += 1;
+        bucket.3 = bucket.3.checked_add(item.open_cents).ok_or_else(overflow)?;
+    }
+    let total_open = Cents::checked_sum(buckets.iter().map(|b| b.3)).ok_or_else(overflow)?;
+    let invoice_count: i64 = buckets.iter().map(|b| b.2).sum();
+    let overdue_cents = Cents::checked_sum(buckets[1..].iter().map(|b| b.3)).ok_or_else(overflow)?;
+    let overdue_count: i64 = buckets[1..].iter().map(|b| b.2).sum();
+    // Integer basis points (1/100 of a percent), rounded half up, so no floating point is involved.
+    let share_bp = if total_open.is_positive() { crate::ledger::mul_div_round(overdue_cents.get(), 10_000, total_open.get()).unwrap_or(0) } else { 0 };
+
+    let mut late: Vec<&report_center::AgingItem> = report.items.iter().filter(|i| i.open_cents.is_positive() && i.days_past_due > 0).collect();
+    // Most days late first; ties by invoice number as a number ("9" before "10"), then as text.
+    let by_number = |i: &report_center::AgingItem| (i.number.as_deref().and_then(|n| n.parse::<i64>().ok()).unwrap_or(i64::MAX), i.number.clone());
+    late.sort_by(|a, b| b.days_past_due.cmp(&a.days_past_due).then_with(|| by_number(a).cmp(&by_number(b))));
+    let most_overdue: Vec<Value> = late
         .iter()
-        .map(|(number, customer, due, open)| {
-            json!({ "invoiceNumber": number, "customer": customer, "dueDate": due, "daysOverdue": (as_of - *due).num_days(), "openCents": open })
+        .take(MOST_OVERDUE_LIMIT)
+        .map(|i| {
+            // Invoice numbers are whole numbers; anything else is passed through as text.
+            let number = i.number.as_deref().and_then(|n| n.parse::<i64>().ok()).map(Value::from).unwrap_or_else(|| json!(i.number));
+            json!({ "invoiceNumber": number, "customer": i.party_name, "invoiceDate": i.date, "dueDate": i.due_date, "daysOverdue": i.days_past_due, "openCents": i.open_cents })
         })
         .collect();
 
-    let buckets: Vec<Value> =
-        aging.buckets.iter().map(|b| json!({ "bucket": b.key, "label": b.label, "invoiceCount": b.invoice_count, "amountCents": b.amount_cents })).collect();
-    let text = format!(
-        "Receivables as of {as_of}: {} open, {} overdue across {overdue_count} invoices ({}.{:02}% of receivables)",
-        plain_amount(aging.total_cents.get()),
+    let ledger = ledger_receivable(pool, as_of).await?;
+    let agrees = ledger == report.total_cents;
+    let mut text = format!(
+        "Receivables as of {as_of}: {} open on {}, {} overdue on {} ({}.{:02}% of open invoices).",
+        plain_amount(total_open.get()),
+        count_of(invoice_count, "invoice"),
         plain_amount(overdue_cents.get()),
+        count_of(overdue_count, "invoice"),
         share_bp / 100,
         share_bp % 100
     );
+    if !unused_credit.is_zero() {
+        text.push_str(&format!(" Unused customer credit {}; net receivable {}.", plain_amount(unused_credit.get()), plain_amount(report.total_cents.get())));
+    }
+    if !agrees {
+        text.push_str(&format!(
+            " The ledger's Accounts Receivable balance is {}, which differs from the net receivable {}: see Accounting › Clean Up Books › Subledgers vs. ledger.",
+            plain_amount(ledger.get()),
+            plain_amount(report.total_cents.get())
+        ));
+    }
+    let buckets: Vec<Value> =
+        buckets.iter().map(|(key, label, count, amount)| json!({ "bucket": key, "label": label, "invoiceCount": count, "amountCents": amount })).collect();
     let data = json!({
         "asOf": as_of,
-        "totalOpenCents": aging.total_cents,
+        "agedFrom": if report.basis == "TRANSACTION" { "invoiceDate" } else { "dueDate" },
+        "totalOpenCents": total_open,
+        "openInvoiceCount": invoice_count,
         "overdueCents": overdue_cents,
         "overdueInvoiceCount": overdue_count,
         "overdueShareBasisPoints": share_bp,
+        "unusedCreditCents": unused_credit,
+        "netReceivableCents": report.total_cents,
+        "ledgerReceivableCents": ledger,
+        "agreesWithLedger": agrees,
         "buckets": buckets,
         "mostOverdue": most_overdue
     });
