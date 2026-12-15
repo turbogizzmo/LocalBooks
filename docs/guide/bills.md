@@ -32,7 +32,7 @@ after any split line, such as 2% off the parts or a freight charge on top:
    **Account** yourself. A discount or charge posts to an income or expense account.
 4. Enter an amount, or a percent of the line above such as `2%` (rounded to the cent).
 5. Once you have customers, choose the **Customer:Job** the line is for. On a bill, check or
-   expense, tick **Bill?** on a charge to invoice it to that customer from **Sales › Bill Costs**,
+   expense, **Bill?** on a charge (ticked for you once it has a customer) is there to invoice it to that customer from **Sales › Bill Costs**,
    as you would a split line (see [Bill billable expenses to a
    customer](getting-started.md#bill-billable-expenses-to-a-customer)). Freight on a bill for one
    job can be billed on this way. A discount can name a customer or job but is never billed on.

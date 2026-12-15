@@ -111,14 +111,15 @@ Company Preferences**; the button stays.
 
 - **Not marked billable**: the cost has the customer or job on its line, but **Bill?** isn't ticked.
   The window shows these costs. Open the check, expense, card charge or bill, tick **Bill?** on the
-  line and save, then click **Add billable costs…** again. To have **Bill?** ticked for you on new
-  costs, turn on **Mark all expenses as billable** in **Preferences › Time & Expenses**.
+  line and save, then click **Add billable costs…** again. New costs given a customer start with
+  **Bill?** ticked unless **Mark all expenses as billable** is off in **Preferences › Time &
+  Expenses**.
 - **Entered for another name**: the cost was entered for one of the customer's jobs (or for the
   customer, while the invoice is for a job). A cost is billed to the name it was entered for, so
   choose that name in **Customer** on the invoice.
 
 A card charge typed in the credit card's register is billable the same way: click **Splits…**,
-choose the **Customer:Job** and tick **Bill?**.
+choose the **Customer:Job** and leave **Bill?** ticked.
 
 ### Service dates and the template
 

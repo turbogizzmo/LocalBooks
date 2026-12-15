@@ -203,8 +203,7 @@ export function NotOfferedNote({ customerName, notOffered }) {
           <p className={elsewhere.length > 0 ? 'mt-2' : undefined}>
             <span className="font-semibold">Not marked billable: </span>
             {countOf(unmarkedCount, 'cost', 'costs')} for {customerName} {unmarkedCount === 1 ? 'has' : 'have'} Bill? unticked, so {unmarkedCount === 1 ? 'it isn’t' : 'they aren’t'} listed above. To bill
-            one, open the check, expense, card charge or bill, tick <span className="font-semibold">Bill?</span> on its line and save, then come back here. Preferences › Time &amp; Expenses can tick
-            Bill? for you on new costs.
+            one, open the check, expense, card charge or bill, tick <span className="font-semibold">Bill?</span> on its line and save, then come back here.
           </p>
           <table className="qb-grid mt-1">
             <thead>

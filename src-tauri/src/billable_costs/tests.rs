@@ -36,10 +36,11 @@ async fn billable_expenses_are_invoiced_with_markup_and_reduce_the_expense() {
         (account(&pool, "1010").await, account(&pool, "6250").await, account(&pool, "6300").await, account(&pool, "4100").await);
     let acme = crate::sales::create_customer(&pool, "Acme", None).await.unwrap().id;
 
-    // Not marked: not billable (Preferences › "Mark all expenses as billable" is off by default).
+    // With Preferences › "Mark all expenses as billable" turned off, a line the form didn't mark isn't billable.
+    crate::preferences::set(&pool, "expenses_billable_default", "false").await.unwrap();
     crate::expenses::post_expense(&pool, check(checking, supplies, rent, acme, None)).await.unwrap();
     assert!(list_unbilled(&pool, None).await.unwrap().is_empty());
-    // With the preference on, a line for a customer is billable unless the form says otherwise.
+    // On, a line for a customer is billable unless the form says otherwise.
     crate::preferences::set(&pool, "expenses_billable_default", "true").await.unwrap();
     crate::expenses::post_expense(&pool, check(checking, supplies, rent, acme, None)).await.unwrap();
     crate::expenses::post_expense(&pool, check(checking, supplies, rent, acme, Some(false))).await.unwrap();
@@ -606,4 +607,17 @@ async fn costs_the_list_leaves_out_are_reported_with_the_reason() {
     .await
     .unwrap();
     assert!(not_offered(&pool, acme).await.unwrap().elsewhere.is_empty());
+}
+
+/// A new company, nothing set: a cost given a customer is billable, as accountants coming from
+/// desktop accounting expect; without a customer it never is.
+#[tokio::test]
+async fn a_cost_for_a_customer_is_billable_by_default() {
+    let pool = test_pool().await;
+    let (checking, supplies, rent) = (account(&pool, "1010").await, account(&pool, "6250").await, account(&pool, "6300").await);
+    let acme = crate::sales::create_customer(&pool, "Acme", None).await.unwrap().id;
+    assert_eq!(crate::preferences::get(&pool, "expenses_billable_default").await.unwrap(), "true");
+    crate::expenses::post_expense(&pool, check(checking, supplies, rent, acme, None)).await.unwrap();
+    let unbilled = list_unbilled(&pool, None).await.unwrap();
+    assert_eq!(unbilled.iter().map(|c| (c.customer_id, c.amount_cents)).collect::<Vec<_>>(), [(acme, 20_000)], "the rent line has no customer");
 }

@@ -67,7 +67,9 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     (tax_time::FINANCE_CHARGE_FROM, "due_date"),
     (tax_time::WEEK_START, "monday"),
     (tax_time::TIME_BILLABLE, "false"),
-    (tax_time::EXPENSES_BILLABLE, "false"),
+    // On, as accountants coming from desktop accounting expect: a cost given a customer is billable
+    // unless its Bill? box is unticked.
+    (tax_time::EXPENSES_BILLABLE, "true"),
     (tax_time::REIMBURSED_AS_INCOME, "false"),
     (tax_time::REIMBURSED_ACCOUNT, ""),
     (tax_time::MARKUP_PERCENT, "0"),

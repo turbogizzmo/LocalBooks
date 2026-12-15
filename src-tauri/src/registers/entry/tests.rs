@@ -395,9 +395,15 @@ async fn a_register_charge_ticked_bill_is_a_billable_cost() {
     let line = |billable| RegisterSplit { customer_id: Some(acme), billable, ..split(supplies, 20_000) };
 
     // Ticked: billable. Unticked, or left alone with the preference off: not.
+    crate::preferences::set(&pool, "expenses_billable_default", "false").await.unwrap();
     for billable in [Some(true), Some(false), None] {
         post_register_entry(&pool, row(card, RegisterSide::Charge, Some("Harbor Hardware"), None, vec![line(billable)])).await.unwrap();
     }
     let unbilled = crate::billable_costs::list_unbilled(&pool, Some(acme)).await.unwrap();
     assert_eq!(unbilled.iter().map(|c| (c.source.as_str(), c.amount_cents)).collect::<Vec<_>>(), [("EXPENSE", 20_000)]);
+
+    // With the preference as it ships (on), a line for a customer left alone is billable too.
+    crate::preferences::set(&pool, "expenses_billable_default", "true").await.unwrap();
+    post_register_entry(&pool, row(card, RegisterSide::Charge, Some("Harbor Hardware"), None, vec![line(None)])).await.unwrap();
+    assert_eq!(crate::billable_costs::list_unbilled(&pool, Some(acme)).await.unwrap().len(), 2);
 }

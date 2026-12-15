@@ -240,7 +240,8 @@ pub(crate) async fn is_billable(tx: &mut Transaction<'_, Sqlite>, billable: Opti
             let key = crate::preferences::tax_time::EXPENSES_BILLABLE;
             let saved: Option<String> =
                 sqlx::query_scalar("SELECT value FROM system_preferences WHERE key = ?1").bind(key).fetch_optional(&mut **tx).await.map_err(db_err)?;
-            Ok(saved.as_deref() == Some("true"))
+            // On unless turned off: the default in `preferences::DEFAULTS`.
+            Ok(saved.as_deref() != Some("false"))
         }
     }
 }

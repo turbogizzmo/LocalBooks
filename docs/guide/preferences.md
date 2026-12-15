@@ -345,7 +345,7 @@ Thresholds follow the payment year. See
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Billable expenses** | Off | **Mark all expenses as billable**: expense, check and bill lines given a customer start with Bill? ticked. |
+| **Billable expenses** | On | **Mark all expenses as billable**: expense, check and bill lines given a customer start with Bill? ticked; untick it on a cost you won't charge on. Off: tick Bill? yourself on each cost to bill. |
 | **Reimbursed expenses** | Off | **Track reimbursed expenses as income**. Off: billing a cost to the customer credits the expense account back. On: it is income, in the account below or the one named on the expense account. |
 | **Reimbursement income** | None | The income account reimbursements go to when they count as income. |
 | **Default markup** | 0% | Percent added to billed costs. Bill Costs can change it each time. |
