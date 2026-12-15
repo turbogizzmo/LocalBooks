@@ -107,6 +107,20 @@ they were for; choosing another customer takes them off. To stop the question in
 **Ask about billable costs and time when I choose a customer** in **Preferences › Time & Expenses ›
 Company Preferences**; the button stays.
 
+**If a cost you expect isn't listed**, the window says why under the list:
+
+- **Not marked billable**: the cost has the customer or job on its line, but **Bill?** isn't ticked.
+  The window shows these costs. Open the check, expense, card charge or bill, tick **Bill?** on the
+  line and save, then click **Add billable costs…** again. New costs given a customer start with
+  **Bill?** ticked unless **Mark all expenses as billable** is off in **Preferences › Time &
+  Expenses**.
+- **Entered for another name**: the cost was entered for one of the customer's jobs (or for the
+  customer, while the invoice is for a job). A cost is billed to the name it was entered for, so
+  choose that name in **Customer** on the invoice.
+
+A card charge typed in the credit card's register is billable the same way: click **Splits…**,
+choose the **Customer:Job** and leave **Bill?** ticked.
+
 ### Service dates and the template
 
 - **Service Date**: click **Service dates** beside the Description heading of an invoice or sales
@@ -240,7 +254,14 @@ Double-click the invoice in the list (or choose **Edit…** in its **Actions** m
 your changes and save. Tillhouse voids the original and posts the corrected invoice in its place;
 both stay in the journal and the audit trail. The corrected invoice keeps the original's number, so
 your customer, statements, payments and reports go on showing the same invoice number; the voided
-original keeps it too, in the audit trail (**Invoice #** can't be changed while you edit). Bills, checks and expenses open the same way from
+original keeps it too, in the audit trail.
+
+**To correct an invoice number** after the invoice is recorded, open the invoice, type the right
+number in **Invoice #** and save. The corrected invoice is posted under the new number, the voided
+original keeps the old one in the audit trail, and payments and credits stay applied. A number
+another invoice uses is refused, as on a new invoice. Journal entries already posted for the
+invoice's payments keep the old number in their descriptions.
+ Bills, checks and expenses open the same way from
 their lists.
 
 An invoice with payments or credits applied can be edited too. The form says how much is applied

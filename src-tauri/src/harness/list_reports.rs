@@ -132,7 +132,8 @@ async fn company() -> SqlitePool {
         product_service_id: item,
         class_id: None,
         customer_id: job,
-        billable: None,
+        // The fixture marks no cost billable (see `list_reports`); `t9_…` adds billable ones.
+        billable: Some(false),
     };
     let bill = crate::expenses::post_vendor_bill(
         p,

@@ -11,6 +11,8 @@ export default {
   // Where an expense account's reimbursements go when counted as income (null: Preferences' account).
   setReimbursementAccount: (expenseAccountId, incomeAccountId) => invoke('set_reimbursement_account', { expenseAccountId, incomeAccountId }),
   getBillingDefaults: () => invoke('get_billing_defaults'),
+  // Costs the billable lists leave out for a customer or job, and why.
+  getCostsNotOffered: (customerId) => invoke('get_costs_not_offered', { customerId }),
   billCosts: (input) => recordTransaction('bill_costs', { input }),
   getRecalledVendorTransaction: (vendorName, kind = null) => invoke('get_recalled_vendor_transaction', { vendorName, kind }),
   list1099Boxes: () => invoke('list_1099_boxes'),
