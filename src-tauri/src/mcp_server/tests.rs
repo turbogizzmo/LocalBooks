@@ -43,7 +43,19 @@ async fn speaks_mcp_lifecycle_and_lists_read_only_tools() {
     let tools = call(&pool, 4, "tools/list", json!({})).await;
     let tools = tools["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["get_trial_balance", "get_profit_and_loss_summary", "get_overdue_aging_metrics"]);
+    assert_eq!(
+        names,
+        [
+            "get_trial_balance",
+            "get_profit_and_loss_summary",
+            "get_overdue_aging_metrics",
+            "get_payables_aging_metrics",
+            "get_balance_sheet_summary",
+            "get_account_transactions",
+            "get_receivables_by_customer"
+        ]
+    );
+    assert!(tools.iter().all(|t| t["inputSchema"]["additionalProperties"] == false), "no tool takes arguments it does not name");
     assert!(tools.iter().all(|t| t["annotations"]["readOnlyHint"] == true && t["inputSchema"]["type"] == "object"));
     assert!(tools.iter().all(|t| t["outputSchema"]["type"] == "object"), "every tool declares what it returns");
 
@@ -458,6 +470,14 @@ async fn unknown_arguments_are_refused() {
         ("get_trial_balance", json!({ "asof": "2024-01-01" }), "Unknown argument \"asof\". get_trial_balance takes: asOf"),
         ("get_overdue_aging_metrics", json!({ "asOf": "2024-01-01", "customer": "x" }), "Unknown argument \"customer\". get_overdue_aging_metrics takes: asOf"),
         ("get_profit_and_loss_summary", json!({ "start": "2024-01-01" }), "Unknown argument \"start\". get_profit_and_loss_summary takes: startDate, endDate"),
+        ("get_payables_aging_metrics", json!({ "asOf": "2024-01-01", "vendor": "x" }), "Unknown argument \"vendor\". get_payables_aging_metrics takes: asOf"),
+        ("get_balance_sheet_summary", json!({ "date": "2024-01-01" }), "Unknown argument \"date\". get_balance_sheet_summary takes: asOf"),
+        (
+            "get_account_transactions",
+            json!({ "accountId": 1, "from": "2024-01-01" }),
+            "Unknown argument \"from\". get_account_transactions takes: accountId, account, startDate, endDate, limit",
+        ),
+        ("get_receivables_by_customer", json!({ "top": 5 }), "Unknown argument \"top\". get_receivables_by_customer takes: asOf, limit"),
         ("get_trial_balance", json!("2024-01-01"), "arguments must be an object. get_trial_balance takes: asOf"),
         ("get_trial_balance", json!(["2024-01-01"]), "arguments must be an object. get_trial_balance takes: asOf"),
     ] {
@@ -498,4 +518,388 @@ async fn trial_balance_lists_accounts_in_chart_order() {
         .map(|r| (r["account"].as_str().unwrap(), r["accountId"].as_i64().unwrap()))
         .collect();
     assert_eq!(expenses, [("Zebra", made[2]), ("Advertising", made[3]), ("bad debt", made[1]), ("Website", made[0])]);
+}
+
+/// Row counts of everything a posting touches: unchanged by a tool that only reads.
+async fn books(pool: &SqlitePool) -> (i64, i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM journal_entries), (SELECT COUNT(*) FROM journal_lines), (SELECT COUNT(*) FROM ledger_audit_log),
+                (SELECT total_changes())",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// A successful call: what it returned and the text beside it.
+async fn answer(pool: &SqlitePool, name: &str, arguments: Value) -> (Value, String) {
+    let reply = tool(pool, name, arguments).await;
+    assert_eq!(reply["isError"], false, "{reply}");
+    (reply["structuredContent"].clone(), reply["content"][0]["text"].as_str().unwrap().to_string())
+}
+
+/// The message of a call the tool refuses.
+async fn refusal(pool: &SqlitePool, name: &str, arguments: Value) -> String {
+    let reply = tool(pool, name, arguments).await;
+    assert_eq!(reply["isError"], true, "{reply}");
+    assert!(reply.get("structuredContent").is_none());
+    reply["content"][0]["text"].as_str().unwrap().to_string()
+}
+
+async fn invoice(pool: &SqlitePool, customer: &str, issued: &str, due: &str, cents: i64) -> i64 {
+    let services = account(pool, "4100").await;
+    let input: invoices::InvoiceInput = serde_json::from_value(json!({
+        "customerName": customer, "issueDate": issued, "dueDate": due,
+        "lines": [{ "description": "Work", "quantityE4": 10_000, "rateCents": cents, "incomeAccountId": services }]
+    }))
+    .unwrap();
+    invoices::create_and_post_invoice(pool, input).await.unwrap().invoice_number
+}
+
+async fn credit_memo(pool: &SqlitePool, customer: &str, date: &str, cents: i64) {
+    let services = account(pool, "4100").await;
+    let input: crate::credits::CreditMemoInput = serde_json::from_value(json!({
+        "customerName": customer, "creditDate": date, "memo": null,
+        "lines": [{ "description": "Returned work", "quantityE4": 10_000, "rateCents": cents, "incomeAccountId": services }]
+    }))
+    .unwrap();
+    crate::credits::create_credit_memo(pool, input).await.unwrap();
+}
+
+async fn bill(pool: &SqlitePool, vendor: &str, number: &str, date: &str, due: &str, cents: i64) -> i64 {
+    let expense = account(pool, "6100").await;
+    let input: crate::expenses::BillInput = serde_json::from_value(json!({
+        "vendorName": vendor, "billNumber": number, "billDate": date, "dueDate": due, "totalCents": cents,
+        "lines": [{ "accountId": expense, "amountCents": cents }]
+    }))
+    .unwrap();
+    crate::expenses::post_vendor_bill(pool, input).await.unwrap().id
+}
+
+/// Issue #480: what is owed to vendors, the mirror of the receivables aging.
+#[tokio::test]
+async fn payables_aging_is_as_of_the_date_with_credit_and_the_ledger_beside_it() {
+    let pool = test_pool().await;
+    let (checking, rent) = (account(&pool, "1010").await, account(&pool, "6100").await);
+    let payable: i64 =
+        sqlx::query_scalar("SELECT id FROM chart_of_accounts WHERE account_type = 'ACCOUNTS_PAYABLE' ORDER BY id LIMIT 1").fetch_one(&pool).await.unwrap();
+    let late = bill(&pool, "Late Vendor", "0042", "2026-04-01", "2026-05-16", 40_000).await;
+    bill(&pool, "Paper Co", "B-10", "2026-04-01", "2026-07-31", 60_000).await;
+    // Paid in part in July: on 30 June the whole bill was still owed.
+    let payment: crate::expenses::BillPaymentInput = serde_json::from_value(
+        json!({ "billId": late, "paymentAccountId": checking, "paymentDate": "2026-07-10", "amountCents": 10_000, "reference": "2001" }),
+    )
+    .unwrap();
+    crate::expenses::pay_vendor_bill(&pool, payment).await.unwrap();
+    let credit: crate::credits::VendorCreditInput = serde_json::from_value(json!({
+        "vendorName": "Paper Co", "reference": "RMA 7", "creditDate": "2026-06-01", "memo": null,
+        "lines": [{ "accountId": rent, "amountCents": 2_500, "memo": null }]
+    }))
+    .unwrap();
+    crate::credits::create_vendor_credit(&pool, credit).await.unwrap();
+    let before = books(&pool).await;
+
+    let (june, text) = answer(&pool, "get_payables_aging_metrics", json!({ "asOf": "2026-06-30" })).await;
+    let bucket = |data: &Value, key: &str| {
+        let b = data["buckets"].as_array().unwrap().iter().find(|b| b["bucket"] == key).unwrap().clone();
+        (b["billCount"].as_i64().unwrap(), b["amountCents"].as_i64().unwrap())
+    };
+    assert_eq!((bucket(&june, "current"), bucket(&june, "days31To60")), ((1, 60_000), (1, 40_000)));
+    assert_eq!((june["totalOpenCents"].as_i64(), june["openBillCount"].as_i64()), (Some(100_000), Some(2)));
+    assert_eq!(
+        (june["overdueCents"].as_i64(), june["overdueBillCount"].as_i64(), june["overdueShareBasisPoints"].as_i64()),
+        (Some(40_000), Some(1), Some(4_000))
+    );
+    assert_eq!(june["mostOverdue"].as_array().unwrap().len(), 1, "a bill not yet due is not overdue");
+    let worst = &june["mostOverdue"][0];
+    assert_eq!(
+        (&worst["billNumber"], &worst["vendor"], &worst["daysOverdue"], &worst["openCents"]),
+        (&json!("0042"), &json!("Late Vendor"), &json!(45), &json!(40_000))
+    );
+    assert_eq!((&worst["billDate"], &worst["dueDate"]), (&json!("2026-04-01"), &json!("2026-05-16")), "a bill number stays text: 0042 is not 42");
+    assert_eq!((june["unusedCreditCents"].as_i64(), june["netPayableCents"].as_i64()), (Some(2_500), Some(97_500)));
+    assert_eq!((&june["ledgerPayableCents"], &june["agreesWithLedger"]), (&json!(97_500), &json!(true)));
+    assert_eq!((&june["agedFrom"], &june["receivedNotBilledCents"]), (&json!("dueDate"), &json!(0)));
+    assert!(text.starts_with("Payables as of 2026-06-30: 1000.00 open on 2 bills, 400.00 overdue on 1 bill (40.00% of open bills)."), "{text}");
+    assert!(text.contains("Unused vendor credit 25.00; net payable 975.00") && !text.contains("differs"), "{text}");
+    let in_app = report_center::aging(&pool, true, "2026-06-30".parse().unwrap()).await.unwrap();
+    assert_eq!(in_app.total_cents, Cents(97_500), "the same balance as Reports › A/P Aging");
+
+    // December: the July payment has come off, and both bills are more than 60 days late.
+    let (december, _) = answer(&pool, "get_payables_aging_metrics", json!({ "asOf": "2026-12-13" })).await;
+    assert_eq!(bucket(&december, "days61Plus"), (2, 90_000));
+    assert_eq!((december["netPayableCents"].as_i64(), &december["agreesWithLedger"]), (Some(87_500), &json!(true)));
+    let listed: Vec<&str> = december["mostOverdue"].as_array().unwrap().iter().map(|b| b["vendor"].as_str().unwrap()).collect();
+    assert_eq!(listed, ["Late Vendor", "Paper Co"], "most days overdue first");
+    // Before any bill existed there is nothing to report.
+    let (empty, text) = answer(&pool, "get_payables_aging_metrics", json!({ "asOf": "2025-01-01" })).await;
+    assert_eq!(
+        (empty["totalOpenCents"].as_i64(), empty["overdueShareBasisPoints"].as_i64(), empty["mostOverdue"].as_array().unwrap().len()),
+        (Some(0), Some(0), 0)
+    );
+    assert!(text.contains("0.00 open on 0 bills"), "{text}");
+
+    let tools = call(&pool, 2, "tools/list", json!({})).await;
+    assert_matches_schema(&tools, "get_payables_aging_metrics", &december);
+    assert_matches_schema(&tools, "get_payables_aging_metrics", &empty);
+    assert_eq!(books(&pool).await, before, "reading payables changes nothing");
+
+    // A journal entry straight to Accounts Payable: the ledger no longer matches the bills.
+    post(&pool, "2026-08-01", rent, payable, 700).await;
+    let (off, text) = answer(&pool, "get_payables_aging_metrics", json!({ "asOf": "2026-12-13" })).await;
+    assert_eq!((&off["ledgerPayableCents"], &off["netPayableCents"], &off["agreesWithLedger"]), (&json!(88_200), &json!(87_500), &json!(false)));
+    assert!(text.contains("Accounts Payable balance is 882.00, which differs from the net payable 875.00"), "{text}");
+
+    crate::preferences::set(&pool, report_center::AGING_BASIS, "transaction").await.unwrap();
+    let (by_date, _) = answer(&pool, "get_payables_aging_metrics", json!({ "asOf": "2026-04-20" })).await;
+    assert_eq!(by_date["agedFrom"], "billDate");
+    assert_eq!(bucket(&by_date, "days1To30"), (2, 100_000), "19 days from the bill date, though neither bill is due yet");
+}
+
+/// Issue #480: the balance sheet's sections and totals, with one row per account.
+#[tokio::test]
+async fn balance_sheet_summary_adds_up_to_the_statement() {
+    let pool = test_pool().await;
+    let (checking, services, rent, owner) =
+        (account(&pool, "1010").await, account(&pool, "4100").await, account(&pool, "6100").await, account(&pool, "3000").await);
+    post(&pool, "2025-06-01", checking, owner, 1_000_000).await;
+    post(&pool, "2025-07-01", checking, services, 300_000).await; // last year's profit
+    post(&pool, "2026-03-10", checking, services, 250_000).await;
+    post(&pool, "2026-03-15", rent, checking, 120_000).await;
+    invoice(&pool, "Acme", "2026-04-01", "2026-05-01", 40_000).await;
+    bill(&pool, "Paper Co", "B-1", "2026-04-02", "2026-05-02", 9_000).await;
+    post(&pool, "2026-09-01", checking, services, 77_777).await; // after the date asked for
+    let before = books(&pool).await;
+
+    let (bs, text) = answer(&pool, "get_balance_sheet_summary", json!({ "asOf": "2026-06-30" })).await;
+    let cents = |key: &str| bs[key].as_i64().unwrap_or_else(|| panic!("{key} is missing"));
+    assert_eq!(
+        (cents("bankAccountsCents"), cents("accountsReceivableCents"), cents("totalCurrentAssetsCents"), cents("totalAssetsCents")),
+        (1_430_000, 40_000, 1_470_000, 1_470_000)
+    );
+    assert_eq!((cents("accountsPayableCents"), cents("totalCurrentLiabilitiesCents"), cents("totalLiabilitiesCents")), (9_000, 9_000, 9_000));
+    assert_eq!(cents("netIncomeCents"), 250_000 + 40_000 - 120_000 - 9_000, "this fiscal year's profit only");
+    assert_eq!((cents("equityAccountsCents"), cents("totalEquityCents")), (1_300_000, 1_461_000), "last year's profit is in Retained Earnings");
+    assert_eq!((cents("totalLiabilitiesAndEquityCents"), &bs["balanced"], cents("differenceCents")), (1_470_000, &json!(true), 0));
+    assert_eq!((&bs["asOf"], &bs["fiscalYearStart"]), (&json!("2026-06-30"), &json!("2026-01-01")));
+    assert!(
+        text.contains("total assets 14700.00 (bank accounts 14300.00, accounts receivable 400.00)") && text.contains("net income 1610.00 since 2026-01-01"),
+        "{text}"
+    );
+
+    // The rows of each section add up to the section, and the sections to the statement's totals.
+    let rows = bs["accounts"].as_array().unwrap();
+    let section = |key: &str| rows.iter().filter(|r| r["section"] == key).map(|r| r["amountCents"].as_i64().unwrap()).sum::<i64>();
+    for key in [
+        "bankAccounts",
+        "accountsReceivable",
+        "otherCurrentAssets",
+        "fixedAssets",
+        "otherAssets",
+        "accountsPayable",
+        "creditCards",
+        "otherCurrentLiabilities",
+        "longTermLiabilities",
+    ] {
+        assert_eq!(section(key), cents(&format!("{key}Cents")), "{key}");
+    }
+    assert_eq!(section("equity"), cents("equityAccountsCents"));
+    let checking_row = rows.iter().find(|r| r["accountNumber"] == "1010").unwrap();
+    assert_eq!(
+        (&checking_row["accountId"], &checking_row["section"], &checking_row["amountCents"]),
+        (&json!(checking), &json!("bankAccounts"), &json!(1_430_000))
+    );
+    let retained = rows.iter().find(|r| r["account"] == "Retained Earnings").unwrap();
+    assert_eq!((&retained["section"], &retained["amountCents"]), (&json!("equity"), &json!(300_000)));
+    let in_app = statements::balance_sheet(&pool, "2026-06-30".parse().unwrap()).await.unwrap();
+    assert_eq!((in_app.total_assets_cents, in_app.total_liabilities_cents, in_app.total_equity_cents), (Cents(1_470_000), Cents(9_000), Cents(1_461_000)));
+
+    // Before the books began every figure is zero and there are no rows.
+    let (empty, _) = answer(&pool, "get_balance_sheet_summary", json!({ "asOf": "2020-01-01" })).await;
+    assert_eq!(
+        (empty["totalAssetsCents"].as_i64(), empty["totalLiabilitiesAndEquityCents"].as_i64(), empty["accounts"].as_array().unwrap().len()),
+        (Some(0), Some(0), 0)
+    );
+    assert_eq!(tool(&pool, "get_balance_sheet_summary", json!({})).await["isError"], false, "today by default");
+
+    let tools = call(&pool, 2, "tools/list", json!({})).await;
+    assert_matches_schema(&tools, "get_balance_sheet_summary", &bs);
+    assert_matches_schema(&tools, "get_balance_sheet_summary", &empty);
+    assert_eq!(books(&pool).await, before, "reading the balance sheet changes nothing");
+}
+
+/// Issue #480: one account's transactions for a date range, with a row limit.
+#[tokio::test]
+async fn account_transactions_run_a_balance_and_stop_at_the_limit() {
+    let pool = test_pool().await;
+    let (checking, services, rent, owner) =
+        (account(&pool, "1010").await, account(&pool, "4100").await, account(&pool, "6100").await, account(&pool, "3000").await);
+    post(&pool, "2025-12-20", checking, owner, 1_000_000).await; // before the range: the opening balance
+    post(&pool, "2026-01-05", checking, services, 50_000).await;
+    post(&pool, "2026-02-10", rent, checking, 120_000).await;
+    post(&pool, "2026-03-15", checking, services, 30_000).await;
+    post(&pool, "2026-04-20", rent, checking, 5_000).await;
+    post(&pool, "2026-08-01", checking, services, 99_999).await; // after the range
+    let number = invoice(&pool, "Acme", "2026-05-01", "2026-05-31", 40_000).await;
+    let before = books(&pool).await;
+    let range = |extra: Value| {
+        let mut arguments = json!({ "startDate": "2026-01-01", "endDate": "2026-06-30" });
+        arguments.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        arguments
+    };
+
+    let (all, text) = answer(&pool, "get_account_transactions", range(json!({ "account": "1010" }))).await;
+    assert_eq!((&all["accountId"], &all["accountNumber"], &all["normalBalance"]), (&json!(checking), &json!("1010"), &json!("debit")));
+    assert_eq!((all["openingBalanceCents"].as_i64(), all["closingBalanceCents"].as_i64()), (Some(1_000_000), Some(955_000)));
+    assert_eq!((all["totalDebitCents"].as_i64(), all["totalCreditCents"].as_i64()), (Some(80_000), Some(125_000)));
+    assert_eq!((&all["transactionCount"], &all["truncated"]), (&json!(4), &json!(false)));
+    let rows = all["transactions"].as_array().unwrap();
+    let dated: Vec<(&str, i64, i64, i64)> = rows
+        .iter()
+        .map(|r| (r["date"].as_str().unwrap(), r["debitCents"].as_i64().unwrap(), r["creditCents"].as_i64().unwrap(), r["balanceCents"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(
+        dated,
+        [("2026-01-05", 50_000, 0, 1_050_000), ("2026-02-10", 0, 120_000, 930_000), ("2026-03-15", 30_000, 0, 960_000), ("2026-04-20", 0, 5_000, 955_000)],
+        "oldest first, each with the balance after it"
+    );
+    assert_eq!((&rows[0]["type"], &rows[0]["voided"]), (&json!("JOURNAL"), &json!(false)));
+    let rent_name: String = sqlx::query_scalar("SELECT full_name FROM v_chart_of_accounts WHERE id = ?1").bind(rent).fetch_one(&pool).await.unwrap();
+    assert_eq!(rows[1]["otherAccount"], json!(rent_name), "the other side of the entry");
+    assert!(
+        text.contains("2026-01-01 to 2026-06-30: opening balance 10000.00, debits 800.00, credits 1250.00, closing balance 9550.00, 4 transactions."),
+        "{text}"
+    );
+
+    // A limit keeps the most recent rows; the counts, totals and balances still cover the range.
+    let (last_two, text) = answer(&pool, "get_account_transactions", range(json!({ "accountId": checking, "limit": 2 }))).await;
+    assert_eq!((&last_two["transactionCount"], &last_two["truncated"]), (&json!(4), &json!(true)));
+    assert_eq!(last_two["transactions"], json!(rows[2..]), "the same rows, balances included");
+    for key in ["openingBalanceCents", "closingBalanceCents", "totalDebitCents", "totalCreditCents", "account"] {
+        assert_eq!(last_two[key], all[key], "{key}");
+    }
+    assert!(text.contains("The most recent 2 are listed."), "{text}");
+    let (exact, _) = answer(&pool, "get_account_transactions", range(json!({ "accountId": checking, "limit": 4 }))).await;
+    assert_eq!((&exact["truncated"], exact["transactions"].as_array().unwrap().len()), (&json!(false), 4));
+
+    // An income account's balance is positive on its credit side; an invoice shows its number and customer.
+    let (income, _) = answer(&pool, "get_account_transactions", range(json!({ "account": "4100" }))).await;
+    assert_eq!(
+        (&income["normalBalance"], income["openingBalanceCents"].as_i64(), income["closingBalanceCents"].as_i64()),
+        (&json!("credit"), Some(0), Some(120_000))
+    );
+    let invoiced = income["transactions"].as_array().unwrap().last().unwrap();
+    assert_eq!(
+        (&invoiced["type"], &invoiced["number"], &invoiced["name"], &invoiced["creditCents"]),
+        (&json!("INVOICE"), &json!(number.to_string()), &json!("Acme"), &json!(40_000))
+    );
+
+    // An account can be named by its name, whatever the capitals; a name two accounts share is refused.
+    let name: String = sqlx::query_scalar("SELECT name FROM chart_of_accounts WHERE id = ?1").bind(checking).fetch_one(&pool).await.unwrap();
+    let (by_name, _) = answer(&pool, "get_account_transactions", range(json!({ "account": name.to_uppercase() }))).await;
+    assert_eq!(by_name["transactions"], all["transactions"]);
+    let (office, travel) = (new_account(&pool, "North Depot", None, "EXPENSE", None).await, new_account(&pool, "South Depot", None, "EXPENSE", None).await);
+    let fees = new_account(&pool, "Fees", None, "EXPENSE", Some(office)).await;
+    new_account(&pool, "Fees", None, "EXPENSE", Some(travel)).await;
+    let message = refusal(&pool, "get_account_transactions", json!({ "account": "fees" })).await;
+    assert!(message.starts_with("More than one account matches \"fees\": North Depot:Fees") && message.contains("South Depot:Fees"), "{message}");
+    let (sub, _) = answer(&pool, "get_account_transactions", json!({ "account": "north depot:fees" })).await;
+    assert_eq!((&sub["accountId"], &sub["account"], &sub["transactionCount"]), (&json!(fees), &json!("North Depot:Fees"), &json!(0)));
+
+    for (arguments, expected) in [
+        (json!({}), "Give accountId or account"),
+        (json!({ "accountId": checking, "account": "1010" }), "Give accountId or account, not both"),
+        (json!({ "accountId": 987_654 }), "No account has accountId 987654"),
+        (json!({ "accountId": "1010" }), "accountId must be a whole number"),
+        (json!({ "account": "No Such Account" }), "No account has the number or name \"No Such Account\""),
+        (json!({ "account": 1010 }), "account must be an account number or name"),
+        (json!({ "accountId": checking, "limit": 0 }), "limit must be from 1 to 500"),
+        (json!({ "accountId": checking, "limit": 501 }), "limit must be from 1 to 500"),
+        (json!({ "accountId": checking, "limit": 2.5 }), "limit must be a whole number"),
+        (json!({ "accountId": checking, "limit": "10" }), "limit must be a whole number"),
+        (json!({ "accountId": checking, "startDate": "2026-06-30", "endDate": "2026-01-01" }), "startDate must be on or before endDate"),
+    ] {
+        let message = refusal(&pool, "get_account_transactions", arguments.clone()).await;
+        assert!(message.starts_with(expected), "{arguments}: {message}");
+    }
+
+    let tools = call(&pool, 2, "tools/list", json!({})).await;
+    assert_matches_schema(&tools, "get_account_transactions", &all);
+    assert_matches_schema(&tools, "get_account_transactions", &sub);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM journal_entries").fetch_one(&pool).await.unwrap(),
+        before.0,
+        "the new accounts posted nothing"
+    );
+    assert_eq!(books(&pool).await.1, before.1, "reading an account's transactions changes nothing");
+}
+
+/// Issue #480: who owes the most, one row per customer.
+#[tokio::test]
+async fn receivables_by_customer_lists_who_owes_most_first() {
+    let pool = test_pool().await;
+    invoice(&pool, "Slow Payer", "2026-04-01", "2026-05-16", 40_000).await;
+    invoice(&pool, "Big Account", "2026-06-01", "2026-07-31", 60_000).await;
+    invoice(&pool, "Big Account", "2026-02-01", "2026-03-01", 50_000).await;
+    invoice(&pool, "Small Shop", "2026-06-10", "2026-06-20", 10_000).await;
+    credit_memo(&pool, "Small Shop", "2026-06-15", 3_000).await;
+    credit_memo(&pool, "Credit Only", "2026-04-01", 4_000).await;
+    invoice(&pool, "Later", "2026-09-01", "2026-09-30", 999_999).await; // after the date asked for
+    let before = books(&pool).await;
+
+    let (all, text) = answer(&pool, "get_receivables_by_customer", json!({ "asOf": "2026-06-30" })).await;
+    let rows = all["customers"].as_array().unwrap();
+    let ranked: Vec<(&str, i64)> = rows.iter().map(|r| (r["customer"].as_str().unwrap(), r["netCents"].as_i64().unwrap())).collect();
+    assert_eq!(ranked, [("Big Account", 110_000), ("Slow Payer", 40_000), ("Small Shop", 7_000), ("Credit Only", -4_000)]);
+    assert_eq!((&all["customerCount"], &all["truncated"], &all["agedFrom"]), (&json!(4), &json!(false), &json!("dueDate")));
+    assert_eq!(
+        (all["totalOpenCents"].as_i64(), all["overdueCents"].as_i64(), all["unusedCreditCents"].as_i64(), all["netReceivableCents"].as_i64()),
+        (Some(160_000), Some(100_000), Some(7_000), Some(153_000))
+    );
+    let big = &rows[0];
+    assert_eq!(
+        (big["openInvoiceCount"].as_i64(), big["openCents"].as_i64(), big["currentCents"].as_i64(), big["days61PlusCents"].as_i64()),
+        (Some(2), Some(110_000), Some(60_000), Some(50_000))
+    );
+    assert_eq!((big["overdueCents"].as_i64(), big["oldestDaysOverdue"].as_i64(), big["unusedCreditCents"].as_i64()), (Some(50_000), Some(121), Some(0)));
+    let small = &rows[2];
+    assert_eq!(
+        (small["openCents"].as_i64(), small["days1To30Cents"].as_i64(), small["unusedCreditCents"].as_i64(), small["oldestDaysOverdue"].as_i64()),
+        (Some(10_000), Some(10_000), Some(3_000), Some(10))
+    );
+    let credit_only = &rows[3];
+    assert_eq!(
+        (credit_only["openInvoiceCount"].as_i64(), credit_only["openCents"].as_i64(), credit_only["oldestDaysOverdue"].as_i64()),
+        (Some(0), Some(0), Some(0))
+    );
+    assert!(
+        text.starts_with("Receivables by customer as of 2026-06-30: 4 customers owe 1600.00 on open invoices (1000.00 overdue); net of unused credit 1530.00."),
+        "{text}"
+    );
+    assert!(text.contains("\nBig Account: 1100.00 net, 500.00 overdue"), "{text}");
+
+    // The same figures as the summary tool and Reports › A/R Aging for the date.
+    let (summary, _) = aging(&pool, "2026-06-30").await;
+    for key in ["totalOpenCents", "overdueCents", "unusedCreditCents", "netReceivableCents"] {
+        assert_eq!(all[key], summary[key], "{key}");
+    }
+    let in_app = report_center::aging(&pool, false, "2026-06-30".parse().unwrap()).await.unwrap();
+    for row in &in_app.rows {
+        let mine = rows.iter().find(|r| r["customer"] == row.party_name.as_str()).unwrap();
+        assert_eq!(mine["netCents"], json!(row.total_cents), "{}", row.party_name);
+    }
+
+    // A limit keeps those owing most; the count and totals still cover everyone.
+    let (top, text) = answer(&pool, "get_receivables_by_customer", json!({ "asOf": "2026-06-30", "limit": 2 })).await;
+    assert_eq!(top["customers"], json!(rows[..2]));
+    assert_eq!((&top["customerCount"], &top["truncated"], &top["netReceivableCents"]), (&json!(4), &json!(true), &json!(153_000)));
+    assert!(text.contains("The 2 owing most are listed."), "{text}");
+    assert_eq!(refusal(&pool, "get_receivables_by_customer", json!({ "limit": 201 })).await, "limit must be from 1 to 200");
+
+    let (empty, _) = answer(&pool, "get_receivables_by_customer", json!({ "asOf": "2020-01-01" })).await;
+    assert_eq!((&empty["customerCount"], empty["customers"].as_array().unwrap().len(), empty["netReceivableCents"].as_i64()), (&json!(0), 0, Some(0)));
+    let tools = call(&pool, 2, "tools/list", json!({})).await;
+    assert_matches_schema(&tools, "get_receivables_by_customer", &all);
+    assert_matches_schema(&tools, "get_receivables_by_customer", &empty);
+    assert_eq!(books(&pool).await, before, "reading receivables changes nothing");
 }

@@ -1,8 +1,9 @@
 //! Local, read-only Model Context Protocol server.
 //!
-//! Lets an AI assistant on this computer (Claude Code, Claude Desktop, …) read three accounting
-//! summaries through MCP's Streamable HTTP transport (JSON responses, no streaming):
-//! `get_trial_balance`, `get_profit_and_loss_summary` and `get_overdue_aging_metrics`.
+//! Lets an AI assistant on this computer (Claude Code, Claude Desktop, …) read the books through
+//! MCP's Streamable HTTP transport (JSON responses, no streaming): `get_trial_balance`,
+//! `get_profit_and_loss_summary`, `get_balance_sheet_summary`, `get_account_transactions`,
+//! `get_overdue_aging_metrics`, `get_receivables_by_customer` and `get_payables_aging_metrics`.
 //!
 //! Privacy and safety:
 //! - Off until the user turns it on in Settings.
@@ -31,7 +32,7 @@ use tokio::net::{TcpListener, TcpStream};
 use crate::export_engine::plain_amount;
 use crate::ledger::db_err;
 use crate::money::Cents;
-use crate::{preferences, report_center, statements};
+use crate::{preferences, registers, report_center, statements};
 
 pub const DEFAULT_PORT: u16 = 8321;
 pub const ENDPOINT_PATH: &str = "/mcp";
@@ -151,7 +152,56 @@ fn tool_definitions() -> Value {
             "title": "Overdue receivables aging",
             "description": "What customers owed as of asOf (default today): open invoices grouped by days past due (current, 1-30, 31-60, 61+), the overdue share, and the 10 most overdue invoices. Balances are as of that date: later invoices are left out and later payments are not taken off. Buckets hold invoices only; credit not yet used is unusedCreditCents, and netReceivableCents is invoices less that credit. ledgerReceivableCents is the Accounts Receivable balance in the ledger on the same date and agreesWithLedger says whether the two match. Days are counted from the due date, or from the invoice date when the company's aging preference says so (agedFrom). Amounts are integer cents in the home currency.",
             "inputSchema": { "type": "object", "properties": { "asOf": date("Aging date, YYYY-MM-DD") }, "additionalProperties": false },
-            "outputSchema": aging_output_schema(),
+            "outputSchema": aging_output_schema(&RECEIVABLE),
+            "annotations": read_only
+        },
+        {
+            "name": "get_payables_aging_metrics",
+            "title": "Payables aging",
+            "description": "What the company owed vendors as of asOf (default today): open bills grouped by days past due (current, 1-30, 31-60, 61+), the overdue share, and the 10 most overdue bills. Balances are as of that date: later bills are left out and later payments are not taken off. Buckets hold bills only; vendor credit not yet used is unusedCreditCents, and netPayableCents is bills less that credit. ledgerPayableCents is the Accounts Payable balance in the ledger on the same date and agreesWithLedger says whether the two match. receivedNotBilledCents is goods received whose bills are not entered yet; it is not part of any other figure. Days are counted from the due date, or from the bill date when the company's aging preference says so (agedFrom). Amounts are integer cents in the home currency.",
+            "inputSchema": { "type": "object", "properties": { "asOf": date("Aging date, YYYY-MM-DD") }, "additionalProperties": false },
+            "outputSchema": aging_output_schema(&PAYABLE),
+            "annotations": read_only
+        },
+        {
+            "name": "get_balance_sheet_summary",
+            "title": "Balance sheet summary",
+            "description": "Balance sheet as of asOf (default today): bank accounts (the cash position), accounts receivable, other current assets, fixed and other assets, total assets; accounts payable, credit cards, other current and long-term liabilities, total liabilities; and equity, with each account's own balance and the section it belongs to. An amount is positive in its section's usual direction, so accumulated depreciation is a negative fixed asset. netIncomeCents is the profit of the fiscal year asOf falls in (from fiscalYearStart); it is part of totalEquityCents but is not an account row, and earlier years' profit is in the Retained Earnings account. totalAssetsCents equals totalLiabilitiesAndEquityCents when balanced is true. Amounts are integer cents in the home currency.",
+            "inputSchema": { "type": "object", "properties": { "asOf": date("Balance date, YYYY-MM-DD") }, "additionalProperties": false },
+            "outputSchema": balance_sheet_output_schema(),
+            "annotations": read_only
+        },
+        {
+            "name": "get_account_transactions",
+            "title": "Transactions of one account",
+            "description": "The posted transactions of one account for a date range, oldest first, each with its debit or credit and the account's balance after it. Name the account with accountId (as the other tools return it) or account (its number or name), not both. Only lines posted to the account itself are listed, not those of its subaccounts. Default range: the current fiscal year to date; with only endDate, from the start of the fiscal year that date falls in. At most limit rows are returned (default 100, most 500); when the range holds more, truncated is true and the rows are the most recent ones, while transactionCount, totalDebitCents, totalCreditCents and the opening and closing balances still cover the whole range. Balances are positive on the account's normal side (normalBalance). Amounts are integer cents in the home currency.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "accountId": { "type": "integer", "description": "The account's id, as accountId in the other tools' rows" },
+                    "account": { "type": "string", "description": "The account's number, or its name (full name with parents separated by colons when the short name is not unique)" },
+                    "startDate": date("First day, YYYY-MM-DD. Default: the first day of the fiscal year endDate falls in"),
+                    "endDate": date("Last day, YYYY-MM-DD. Default: today"),
+                    "limit": { "type": "integer", "minimum": 1, "maximum": MAX_TRANSACTION_ROWS, "description": "Most rows to return. Default 100" }
+                },
+                "additionalProperties": false
+            },
+            "outputSchema": account_transactions_output_schema(),
+            "annotations": read_only
+        },
+        {
+            "name": "get_receivables_by_customer",
+            "title": "Receivables by customer",
+            "description": "What each customer owed as of asOf (default today), the customer owing most first: open invoices in total and by days past due (current, 1-30, 31-60, 61+), the overdue amount, the days the oldest invoice is overdue, credit not yet used, and netCents (invoices less that credit). At most limit customers are returned (default 25, most 200); customerCount and the totals cover every customer. Same balances and day counting as get_overdue_aging_metrics. Amounts are integer cents in the home currency.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "asOf": date("Aging date, YYYY-MM-DD"),
+                    "limit": { "type": "integer", "minimum": 1, "maximum": MAX_CUSTOMER_ROWS, "description": "Most customers to return. Default 25" }
+                },
+                "additionalProperties": false
+            },
+            "outputSchema": receivables_by_customer_output_schema(),
             "annotations": read_only
         }
     ])
@@ -226,47 +276,188 @@ fn profit_and_loss_output_schema() -> Value {
     })
 }
 
-fn aging_output_schema() -> Value {
+fn aging_output_schema(side: &AgingSide) -> Value {
+    let cents = json!({ "type": "integer" });
+    let mut properties = json!({
+        "asOf": { "type": "string", "format": "date" },
+        "agedFrom": { "type": "string", "enum": ["dueDate", side.date_key] },
+        "totalOpenCents": cents,
+        side.open_count_key: { "type": "integer" },
+        "overdueCents": cents,
+        side.overdue_count_key: { "type": "integer" },
+        "overdueShareBasisPoints": { "type": "integer", "description": format!("Overdue share of open {}s in 1/100 of a percent", side.document) },
+        "unusedCreditCents": cents,
+        side.net_key: cents,
+        side.ledger_key: cents,
+        "agreesWithLedger": { "type": "boolean" },
+        "buckets": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": { "bucket": { "type": "string" }, "label": { "type": "string" }, side.count_key: { "type": "integer" }, "amountCents": cents },
+                "required": ["bucket", "label", side.count_key, "amountCents"]
+            }
+        },
+        "mostOverdue": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    side.number_key: { "type": ["integer", "string", "null"] },
+                    side.party_key: { "type": "string" },
+                    side.date_key: { "type": "string", "format": "date" },
+                    "dueDate": { "type": "string", "format": "date" },
+                    "daysOverdue": { "type": "integer" },
+                    "openCents": cents
+                },
+                "required": [side.number_key, side.party_key, "dueDate", "daysOverdue", "openCents"]
+            }
+        }
+    });
+    let mut required = vec![
+        "asOf",
+        "totalOpenCents",
+        "overdueCents",
+        side.overdue_count_key,
+        "overdueShareBasisPoints",
+        "unusedCreditCents",
+        side.net_key,
+        side.ledger_key,
+        "agreesWithLedger",
+        "buckets",
+        "mostOverdue",
+    ];
+    if side.payable {
+        properties["receivedNotBilledCents"] = cents;
+        required.push("receivedNotBilledCents");
+    }
+    json!({ "type": "object", "properties": properties, "required": required })
+}
+
+fn balance_sheet_output_schema() -> Value {
+    let cents = json!({ "type": "integer" });
+    let mut properties = json!({
+        "asOf": { "type": "string", "format": "date" },
+        "fiscalYearStart": { "type": "string", "format": "date" },
+        "totalCurrentAssetsCents": cents,
+        "totalAssetsCents": cents,
+        "totalCurrentLiabilitiesCents": cents,
+        "totalLiabilitiesCents": cents,
+        "equityAccountsCents": cents,
+        "netIncomeCents": cents,
+        "totalEquityCents": cents,
+        "totalLiabilitiesAndEquityCents": cents,
+        "balanced": { "type": "boolean" },
+        "differenceCents": cents,
+        "accounts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "accountId": { "type": "integer" },
+                    "accountNumber": { "type": ["string", "null"] },
+                    "account": { "type": "string", "description": "Full name, parents first, separated by colons" },
+                    "accountType": { "type": "string" },
+                    "section": { "type": "string", "enum": BS_SECTIONS.iter().map(|(_, key, _)| *key).collect::<Vec<_>>() },
+                    "amountCents": cents
+                },
+                "required": ["accountId", "accountNumber", "account", "accountType", "section", "amountCents"]
+            }
+        }
+    });
+    let mut required: Vec<String> = properties.as_object().map(|p| p.keys().cloned().collect()).unwrap_or_default();
+    for (_, key, _) in BS_SECTIONS.iter().filter(|(code, _, _)| *code != "EQUITY") {
+        properties[format!("{key}Cents")] = cents.clone();
+        required.push(format!("{key}Cents"));
+    }
+    json!({ "type": "object", "properties": properties, "required": required })
+}
+
+fn account_transactions_output_schema() -> Value {
+    let cents = json!({ "type": "integer" });
+    let text = json!({ "type": ["string", "null"] });
+    json!({
+        "type": "object",
+        "properties": {
+            "accountId": { "type": "integer" },
+            "accountNumber": text,
+            "account": { "type": "string", "description": "Full name, parents first, separated by colons" },
+            "accountType": { "type": "string" },
+            "normalBalance": { "type": "string", "enum": ["debit", "credit"] },
+            "startDate": { "type": "string", "format": "date" },
+            "endDate": { "type": "string", "format": "date" },
+            "openingBalanceCents": cents,
+            "closingBalanceCents": cents,
+            "totalDebitCents": cents,
+            "totalCreditCents": cents,
+            "transactionCount": { "type": "integer", "description": "Lines posted to the account in the range, including any not returned" },
+            "truncated": { "type": "boolean" },
+            "transactions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "date": { "type": "string", "format": "date" },
+                        "entryNumber": { "type": "integer", "description": "The journal entry's number" },
+                        "type": { "type": "string", "description": "What posted it, for example INVOICE, CHECK, BILL or JOURNAL" },
+                        "number": { "type": ["string", "null"], "description": "The document's own number: check, invoice, bill or reference number" },
+                        "name": { "type": ["string", "null"], "description": "Customer or vendor" },
+                        "memo": text,
+                        "otherAccount": { "type": ["string", "null"], "description": "The other account of the transaction, or -Split- when there are several" },
+                        "debitCents": cents,
+                        "creditCents": cents,
+                        "balanceCents": { "type": "integer", "description": "The account's balance after this line" },
+                        "voided": { "type": "boolean", "description": "True for a voided transaction; its reversing entry is listed too" }
+                    },
+                    "required": ["date", "entryNumber", "type", "number", "name", "memo", "otherAccount", "debitCents", "creditCents", "balanceCents", "voided"]
+                }
+            }
+        },
+        "required": [
+            "accountId", "accountNumber", "account", "accountType", "normalBalance", "startDate", "endDate", "openingBalanceCents", "closingBalanceCents",
+            "totalDebitCents", "totalCreditCents", "transactionCount", "truncated", "transactions"
+        ]
+    })
+}
+
+fn receivables_by_customer_output_schema() -> Value {
     let cents = json!({ "type": "integer" });
     json!({
         "type": "object",
         "properties": {
             "asOf": { "type": "string", "format": "date" },
             "agedFrom": { "type": "string", "enum": ["dueDate", "invoiceDate"] },
+            "customerCount": { "type": "integer", "description": "Customers with an open invoice or unused credit, including any not returned" },
             "totalOpenCents": cents,
-            "openInvoiceCount": { "type": "integer" },
             "overdueCents": cents,
-            "overdueInvoiceCount": { "type": "integer" },
-            "overdueShareBasisPoints": { "type": "integer", "description": "Overdue share of open invoices in 1/100 of a percent" },
             "unusedCreditCents": cents,
             "netReceivableCents": cents,
-            "ledgerReceivableCents": cents,
-            "agreesWithLedger": { "type": "boolean" },
-            "buckets": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": { "bucket": { "type": "string" }, "label": { "type": "string" }, "invoiceCount": { "type": "integer" }, "amountCents": cents },
-                    "required": ["bucket", "label", "invoiceCount", "amountCents"]
-                }
-            },
-            "mostOverdue": {
+            "truncated": { "type": "boolean" },
+            "customers": {
                 "type": "array",
                 "items": {
                     "type": "object",
                     "properties": {
-                        "invoiceNumber": { "type": ["integer", "string", "null"] },
                         "customer": { "type": "string" },
-                        "invoiceDate": { "type": "string", "format": "date" },
-                        "dueDate": { "type": "string", "format": "date" },
-                        "daysOverdue": { "type": "integer" },
-                        "openCents": cents
+                        "openInvoiceCount": { "type": "integer" },
+                        "openCents": cents,
+                        "currentCents": cents,
+                        "days1To30Cents": cents,
+                        "days31To60Cents": cents,
+                        "days61PlusCents": cents,
+                        "overdueCents": cents,
+                        "oldestDaysOverdue": { "type": "integer", "description": "Days the oldest open invoice is overdue; 0 when none is" },
+                        "unusedCreditCents": cents,
+                        "netCents": cents
                     },
-                    "required": ["invoiceNumber", "customer", "dueDate", "daysOverdue", "openCents"]
+                    "required": [
+                        "customer", "openInvoiceCount", "openCents", "currentCents", "days1To30Cents", "days31To60Cents", "days61PlusCents", "overdueCents",
+                        "oldestDaysOverdue", "unusedCreditCents", "netCents"
+                    ]
                 }
             }
         },
-        "required": ["asOf", "totalOpenCents", "overdueCents", "overdueInvoiceCount", "overdueShareBasisPoints", "unusedCreditCents", "netReceivableCents", "ledgerReceivableCents", "agreesWithLedger", "buckets", "mostOverdue"]
+        "required": ["asOf", "agedFrom", "customerCount", "totalOpenCents", "overdueCents", "unusedCreditCents", "netReceivableCents", "truncated", "customers"]
     })
 }
 
@@ -274,8 +465,10 @@ fn aging_output_schema() -> Value {
 /// error the assistant can read instead of an answer for the default date.
 fn tool_arguments(tool: &str) -> Option<&'static [&'static str]> {
     Some(match tool {
-        "get_trial_balance" | "get_overdue_aging_metrics" => &["asOf"],
+        "get_trial_balance" | "get_overdue_aging_metrics" | "get_payables_aging_metrics" | "get_balance_sheet_summary" => &["asOf"],
         "get_profit_and_loss_summary" => &["startDate", "endDate"],
+        "get_account_transactions" => &["accountId", "account", "startDate", "endDate", "limit"],
+        "get_receivables_by_customer" => &["asOf", "limit"],
         _ => return None,
     })
 }
@@ -297,6 +490,40 @@ fn date_arg(args: &Value, key: &str) -> Result<Option<NaiveDate>, String> {
         Some(Value::String(s)) => s.parse().map(Some).map_err(|_| format!("{key} must be a date in YYYY-MM-DD form")),
         Some(_) => Err(format!("{key} must be a date in YYYY-MM-DD form")),
     }
+}
+
+/// A whole number given as a JSON integer; 12.0, "12" and 12.5 are refused.
+fn int_arg(args: &Value, key: &str) -> Result<Option<i64>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value.as_i64().map(Some).ok_or_else(|| format!("{key} must be a whole number")),
+    }
+}
+
+/// The most rows to return: `default` when not given, otherwise 1 to `max`.
+fn limit_arg(args: &Value, default: usize, max: usize) -> Result<usize, String> {
+    match int_arg(args, "limit")? {
+        None => Ok(default),
+        Some(n) => usize::try_from(n).ok().filter(|n| (1..=max).contains(n)).ok_or_else(|| format!("limit must be from 1 to {max}")),
+    }
+}
+
+/// `startDate` and `endDate`, with the fiscal year to date for whichever is missing.
+async fn date_range(pool: &SqlitePool, args: &Value) -> Result<(NaiveDate, NaiveDate), String> {
+    let today = Local::now().date_naive();
+    let fiscal_month = preferences::fiscal_start_month(pool).await?;
+    let (start, end) = match (date_arg(args, "startDate")?, date_arg(args, "endDate")?) {
+        (Some(start), Some(end)) => (start, end),
+        // The year the end date falls in, not this year: an earlier end date is a whole answer.
+        (None, Some(end)) => (preferences::fiscal_year_bounds(end, fiscal_month).0, end),
+        (Some(start), None) if start > today => return Err(format!("startDate {start} is after today ({today}); give endDate as well")),
+        (Some(start), None) => (start, today),
+        (None, None) => (preferences::fiscal_year_bounds(today, fiscal_month).0, today),
+    };
+    if start > end {
+        return Err("startDate must be on or before endDate".into());
+    }
+    Ok((start, end))
 }
 
 async fn trial_balance(pool: &SqlitePool, args: &Value) -> Result<(Value, String), String> {
@@ -347,19 +574,7 @@ const PL_SECTIONS: [(&str, &str); 5] = [
 ];
 
 async fn profit_and_loss(pool: &SqlitePool, args: &Value) -> Result<(Value, String), String> {
-    let today = Local::now().date_naive();
-    let fiscal_month = preferences::fiscal_start_month(pool).await?;
-    let (start, end) = match (date_arg(args, "startDate")?, date_arg(args, "endDate")?) {
-        (Some(start), Some(end)) => (start, end),
-        // The year the end date falls in, not this year: an earlier end date is a whole answer.
-        (None, Some(end)) => (preferences::fiscal_year_bounds(end, fiscal_month).0, end),
-        (Some(start), None) if start > today => return Err(format!("startDate {start} is after today ({today}); give endDate as well")),
-        (Some(start), None) => (start, today),
-        (None, None) => (preferences::fiscal_year_bounds(today, fiscal_month).0, today),
-    };
-    if start > end {
-        return Err("startDate must be on or before endDate".into());
-    }
+    let (start, end) = date_range(pool, args).await?;
     let pl = statements::profit_and_loss(pool, start, end).await?;
 
     let chart: Vec<(i64, Option<String>, String, String, String)> =
@@ -418,113 +633,498 @@ async fn profit_and_loss(pool: &SqlitePool, args: &Value) -> Result<(Value, Stri
     Ok((data, text))
 }
 
-/// How many invoices `mostOverdue` lists.
+/// How many invoices or bills `mostOverdue` lists.
 const MOST_OVERDUE_LIMIT: usize = 10;
+/// Rows `get_account_transactions` returns when no limit is given, and the most it returns.
+const DEFAULT_TRANSACTION_ROWS: usize = 100;
+const MAX_TRANSACTION_ROWS: usize = 500;
+/// Customers `get_receivables_by_customer` returns when no limit is given, and the most it returns.
+const DEFAULT_CUSTOMER_ROWS: usize = 25;
+const MAX_CUSTOMER_ROWS: usize = 200;
 
 fn count_of(n: i64, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
 
-/// The Accounts Receivable accounts' balance in the ledger as of a date (home currency).
-async fn ledger_receivable(pool: &SqlitePool, as_of: NaiveDate) -> Result<Cents, String> {
-    sqlx::query_scalar(
-        "SELECT COALESCE(SUM(p.debit_cents - p.credit_cents), 0)
+/// The words and keys that differ between the receivables and the payables aging tools.
+struct AgingSide {
+    payable: bool,
+    /// "invoice" or "bill".
+    document: &'static str,
+    heading: &'static str,
+    credit_label: &'static str,
+    net_label: &'static str,
+    account_label: &'static str,
+    account_type: &'static str,
+    party_key: &'static str,
+    number_key: &'static str,
+    date_key: &'static str,
+    count_key: &'static str,
+    open_count_key: &'static str,
+    overdue_count_key: &'static str,
+    net_key: &'static str,
+    ledger_key: &'static str,
+}
+
+const RECEIVABLE: AgingSide = AgingSide {
+    payable: false,
+    document: "invoice",
+    heading: "Receivables",
+    credit_label: "Unused customer credit",
+    net_label: "net receivable",
+    account_label: "Accounts Receivable",
+    account_type: "ACCOUNTS_RECEIVABLE",
+    party_key: "customer",
+    number_key: "invoiceNumber",
+    date_key: "invoiceDate",
+    count_key: "invoiceCount",
+    open_count_key: "openInvoiceCount",
+    overdue_count_key: "overdueInvoiceCount",
+    net_key: "netReceivableCents",
+    ledger_key: "ledgerReceivableCents",
+};
+
+const PAYABLE: AgingSide = AgingSide {
+    payable: true,
+    document: "bill",
+    heading: "Payables",
+    credit_label: "Unused vendor credit",
+    net_label: "net payable",
+    account_label: "Accounts Payable",
+    account_type: "ACCOUNTS_PAYABLE",
+    party_key: "vendor",
+    number_key: "billNumber",
+    date_key: "billDate",
+    count_key: "billCount",
+    open_count_key: "openBillCount",
+    overdue_count_key: "overdueBillCount",
+    net_key: "netPayableCents",
+    ledger_key: "ledgerPayableCents",
+};
+
+/// The four groups the aging tools report, by days past due.
+const AGING_BUCKETS: [(&str, &str); 4] = [("current", "Current"), ("days1To30", "1–30 days"), ("days31To60", "31–60 days"), ("days61Plus", "61+ days")];
+
+fn aging_bucket(days_past_due: i64) -> usize {
+    match days_past_due {
+        d if d <= 0 => 0,
+        1..=30 => 1,
+        31..=60 => 2,
+        _ => 3,
+    }
+}
+
+/// The balance of the side's control accounts in the ledger as of a date (home currency), positive
+/// on the side they normally carry: debit for Accounts Receivable, credit for Accounts Payable.
+async fn ledger_control_balance(pool: &SqlitePool, side: &AgingSide, as_of: NaiveDate) -> Result<Cents, String> {
+    let sum = if side.payable { "p.credit_cents - p.debit_cents" } else { "p.debit_cents - p.credit_cents" };
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COALESCE(SUM({sum}), 0)
          FROM v_posted_lines p JOIN chart_of_accounts a ON a.id = p.account_id
-         WHERE a.account_type = 'ACCOUNTS_RECEIVABLE' AND p.entry_date <= ?1",
-    )
+         WHERE a.account_type = ?1 AND p.entry_date <= ?2"
+    )))
+    .bind(side.account_type)
     .bind(as_of)
     .fetch_one(pool)
     .await
     .map_err(db_err)
 }
 
-async fn overdue_aging(pool: &SqlitePool, args: &Value) -> Result<(Value, String), String> {
+/// `get_overdue_aging_metrics` (invoices) and `get_payables_aging_metrics` (bills).
+async fn aging_metrics(pool: &SqlitePool, args: &Value, side: &AgingSide) -> Result<(Value, String), String> {
     let as_of = date_arg(args, "asOf")?.unwrap_or_else(|| Local::now().date_naive());
-    let overflow = || "AGING_OVERFLOW: open receivables are too large to add up".to_string();
-    // Balances as of the date, the same figures as Reports › A/R Aging.
-    let report = report_center::aging(pool, false, as_of).await?;
+    let overflow = || format!("AGING_OVERFLOW: open {}s are too large to add up", side.document);
+    // Balances as of the date, the same figures as Reports › A/R Aging and A/P Aging.
+    let report = report_center::aging(pool, side.payable, as_of).await?;
 
-    // Invoices only in the buckets, so they add up to the invoices listed; credit not yet used
-    // (credit memos, payments not applied) is reported beside them.
-    let mut buckets = [
-        ("current", "Current", 0i64, Cents::ZERO),
-        ("days1To30", "1–30 days", 0, Cents::ZERO),
-        ("days31To60", "31–60 days", 0, Cents::ZERO),
-        ("days61Plus", "61+ days", 0, Cents::ZERO),
-    ];
+    // Invoices (or bills) only in the buckets, so they add up to the documents listed; credit not
+    // yet used (credit memos, payments not applied, vendor credits) is reported beside them.
+    let mut buckets = [(0i64, Cents::ZERO); 4];
     let mut unused_credit = Cents::ZERO;
     for item in &report.items {
         if !item.open_cents.is_positive() {
             unused_credit = unused_credit.checked_sub(item.open_cents).ok_or_else(overflow)?;
             continue;
         }
-        let bucket = &mut buckets[match item.days_past_due {
-            d if d <= 0 => 0,
-            1..=30 => 1,
-            31..=60 => 2,
-            _ => 3,
-        }];
-        bucket.2 += 1;
-        bucket.3 = bucket.3.checked_add(item.open_cents).ok_or_else(overflow)?;
+        let bucket = &mut buckets[aging_bucket(item.days_past_due)];
+        bucket.0 += 1;
+        bucket.1 = bucket.1.checked_add(item.open_cents).ok_or_else(overflow)?;
     }
-    let total_open = Cents::checked_sum(buckets.iter().map(|b| b.3)).ok_or_else(overflow)?;
-    let invoice_count: i64 = buckets.iter().map(|b| b.2).sum();
-    let overdue_cents = Cents::checked_sum(buckets[1..].iter().map(|b| b.3)).ok_or_else(overflow)?;
-    let overdue_count: i64 = buckets[1..].iter().map(|b| b.2).sum();
+    let total_open = Cents::checked_sum(buckets.iter().map(|b| b.1)).ok_or_else(overflow)?;
+    let open_count: i64 = buckets.iter().map(|b| b.0).sum();
+    let overdue_cents = Cents::checked_sum(buckets[1..].iter().map(|b| b.1)).ok_or_else(overflow)?;
+    let overdue_count: i64 = buckets[1..].iter().map(|b| b.0).sum();
     // Integer basis points (1/100 of a percent), rounded half up, so no floating point is involved.
     let share_bp = if total_open.is_positive() { crate::ledger::mul_div_round(overdue_cents.get(), 10_000, total_open.get()).unwrap_or(0) } else { 0 };
 
     let mut late: Vec<&report_center::AgingItem> = report.items.iter().filter(|i| i.open_cents.is_positive() && i.days_past_due > 0).collect();
-    // Most days late first; ties by invoice number as a number ("9" before "10"), then as text.
+    // Most days late first; ties by document number as a number ("9" before "10"), then as text,
+    // then by name (two vendors can use the same bill number).
     let by_number = |i: &report_center::AgingItem| (i.number.as_deref().and_then(|n| n.parse::<i64>().ok()).unwrap_or(i64::MAX), i.number.clone());
-    late.sort_by(|a, b| b.days_past_due.cmp(&a.days_past_due).then_with(|| by_number(a).cmp(&by_number(b))));
+    late.sort_by(|a, b| b.days_past_due.cmp(&a.days_past_due).then_with(|| by_number(a).cmp(&by_number(b))).then_with(|| a.party_name.cmp(&b.party_name)));
     let most_overdue: Vec<Value> = late
         .iter()
         .take(MOST_OVERDUE_LIMIT)
         .map(|i| {
-            // Invoice numbers are whole numbers; anything else is passed through as text.
-            let number = i.number.as_deref().and_then(|n| n.parse::<i64>().ok()).map(Value::from).unwrap_or_else(|| json!(i.number));
-            json!({ "invoiceNumber": number, "customer": i.party_name, "invoiceDate": i.date, "dueDate": i.due_date, "daysOverdue": i.days_past_due, "openCents": i.open_cents })
+            // Invoice numbers are whole numbers; anything else, and every bill number (the vendor's
+            // own reference, where 0042 is not 42), is passed through as text.
+            let as_integer = i.number.as_deref().filter(|_| !side.payable).and_then(|n| n.parse::<i64>().ok());
+            let number = as_integer.map(Value::from).unwrap_or_else(|| json!(i.number));
+            json!({ side.number_key: number, side.party_key: i.party_name, side.date_key: i.date, "dueDate": i.due_date, "daysOverdue": i.days_past_due, "openCents": i.open_cents })
         })
         .collect();
 
-    let ledger = ledger_receivable(pool, as_of).await?;
+    let ledger = ledger_control_balance(pool, side, as_of).await?;
     let agrees = ledger == report.total_cents;
     let mut text = format!(
-        "Receivables as of {as_of}: {} open on {}, {} overdue on {} ({}.{:02}% of open invoices).",
+        "{} as of {as_of}: {} open on {}, {} overdue on {} ({}.{:02}% of open {}s).",
+        side.heading,
         plain_amount(total_open.get()),
-        count_of(invoice_count, "invoice"),
+        count_of(open_count, side.document),
         plain_amount(overdue_cents.get()),
-        count_of(overdue_count, "invoice"),
+        count_of(overdue_count, side.document),
         share_bp / 100,
-        share_bp % 100
+        share_bp % 100,
+        side.document
     );
     if !unused_credit.is_zero() {
-        text.push_str(&format!(" Unused customer credit {}; net receivable {}.", plain_amount(unused_credit.get()), plain_amount(report.total_cents.get())));
+        text.push_str(&format!(" {} {}; {} {}.", side.credit_label, plain_amount(unused_credit.get()), side.net_label, plain_amount(report.total_cents.get())));
+    }
+    if !report.received_not_billed_cents.is_zero() {
+        text.push_str(&format!(" Goods received and not yet billed: {} (not included above).", plain_amount(report.received_not_billed_cents.get())));
     }
     if !agrees {
         text.push_str(&format!(
-            " The ledger's Accounts Receivable balance is {}, which differs from the net receivable {}: see Accounting › Clean Up Books › Subledgers vs. ledger.",
+            " The ledger's {} balance is {}, which differs from the {} {}: see Accounting › Clean Up Books › Subledgers vs. ledger.",
+            side.account_label,
             plain_amount(ledger.get()),
+            side.net_label,
             plain_amount(report.total_cents.get())
         ));
     }
-    let buckets: Vec<Value> =
-        buckets.iter().map(|(key, label, count, amount)| json!({ "bucket": key, "label": label, "invoiceCount": count, "amountCents": amount })).collect();
-    let data = json!({
+    let buckets: Vec<Value> = AGING_BUCKETS
+        .iter()
+        .zip(buckets)
+        .map(|((key, label), (count, amount))| json!({ "bucket": key, "label": label, side.count_key: count, "amountCents": amount }))
+        .collect();
+    let mut data = json!({
         "asOf": as_of,
-        "agedFrom": if report.basis == "TRANSACTION" { "invoiceDate" } else { "dueDate" },
+        "agedFrom": if report.basis == "TRANSACTION" { side.date_key } else { "dueDate" },
         "totalOpenCents": total_open,
-        "openInvoiceCount": invoice_count,
+        side.open_count_key: open_count,
         "overdueCents": overdue_cents,
-        "overdueInvoiceCount": overdue_count,
+        side.overdue_count_key: overdue_count,
         "overdueShareBasisPoints": share_bp,
         "unusedCreditCents": unused_credit,
-        "netReceivableCents": report.total_cents,
-        "ledgerReceivableCents": ledger,
+        side.net_key: report.total_cents,
+        side.ledger_key: ledger,
         "agreesWithLedger": agrees,
         "buckets": buckets,
         "mostOverdue": most_overdue
+    });
+    if side.payable {
+        data["receivedNotBilledCents"] = json!(report.received_not_billed_cents);
+    }
+    Ok((data, text))
+}
+
+/// One customer's open invoices and unused credit.
+#[derive(Default)]
+struct CustomerBalance {
+    name: String,
+    invoice_count: i64,
+    buckets: [Cents; 4],
+    oldest_days_overdue: i64,
+    unused_credit: Cents,
+    net: Cents,
+}
+
+async fn receivables_by_customer(pool: &SqlitePool, args: &Value) -> Result<(Value, String), String> {
+    let as_of = date_arg(args, "asOf")?.unwrap_or_else(|| Local::now().date_naive());
+    let limit = limit_arg(args, DEFAULT_CUSTOMER_ROWS, MAX_CUSTOMER_ROWS)?;
+    let overflow = || "AGING_OVERFLOW: open invoices are too large to add up".to_string();
+    let report = report_center::aging(pool, false, as_of).await?;
+
+    // The report's items come grouped by customer, one group per row of Reports › A/R Aging.
+    // Invoices go in the groups by days past due and credit not yet used beside them, as in
+    // get_overdue_aging_metrics.
+    let mut customers: Vec<CustomerBalance> = Vec::new();
+    for item in &report.items {
+        if customers.last().map(|c| c.name.as_str()) != Some(item.party_name.as_str()) {
+            customers.push(CustomerBalance { name: item.party_name.clone(), ..Default::default() });
+        }
+        let Some(customer) = customers.last_mut() else { continue };
+        customer.net = customer.net.checked_add(item.open_cents).ok_or_else(overflow)?;
+        if !item.open_cents.is_positive() {
+            customer.unused_credit = customer.unused_credit.checked_sub(item.open_cents).ok_or_else(overflow)?;
+            continue;
+        }
+        let bucket = &mut customer.buckets[aging_bucket(item.days_past_due)];
+        *bucket = bucket.checked_add(item.open_cents).ok_or_else(overflow)?;
+        customer.invoice_count += 1;
+        customer.oldest_days_overdue = customer.oldest_days_overdue.max(item.days_past_due);
+    }
+
+    let (mut total_open, mut total_overdue, mut total_credit) = (Cents::ZERO, Cents::ZERO, Cents::ZERO);
+    let mut rows = Vec::with_capacity(customers.len());
+    for customer in &customers {
+        let open = Cents::checked_sum(customer.buckets).ok_or_else(overflow)?;
+        let overdue = Cents::checked_sum(customer.buckets[1..].iter().copied()).ok_or_else(overflow)?;
+        total_open = total_open.checked_add(open).ok_or_else(overflow)?;
+        total_overdue = total_overdue.checked_add(overdue).ok_or_else(overflow)?;
+        total_credit = total_credit.checked_add(customer.unused_credit).ok_or_else(overflow)?;
+        rows.push((customer, open, overdue));
+    }
+    // Owing most first; the same net amount in name order.
+    rows.sort_by(|(a, ..), (b, ..)| b.net.cmp(&a.net).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+
+    let mut text = format!(
+        "Receivables by customer as of {as_of}: {} owe {} on open invoices ({} overdue); net of unused credit {}.",
+        count_of(rows.len() as i64, "customer"),
+        plain_amount(total_open.get()),
+        plain_amount(total_overdue.get()),
+        plain_amount(report.total_cents.get())
+    );
+    let truncated = rows.len() > limit;
+    if truncated {
+        text.push_str(&format!(" The {limit} owing most are listed."));
+    }
+    let listed: Vec<Value> = rows
+        .iter()
+        .take(limit)
+        .map(|(customer, open, overdue)| {
+            text.push_str(&format!("\n{}: {} net, {} overdue", customer.name, plain_amount(customer.net.get()), plain_amount(overdue.get())));
+            json!({
+                "customer": customer.name,
+                "openInvoiceCount": customer.invoice_count,
+                "openCents": open,
+                "currentCents": customer.buckets[0],
+                "days1To30Cents": customer.buckets[1],
+                "days31To60Cents": customer.buckets[2],
+                "days61PlusCents": customer.buckets[3],
+                "overdueCents": overdue,
+                "oldestDaysOverdue": customer.oldest_days_overdue.max(0),
+                "unusedCreditCents": customer.unused_credit,
+                "netCents": customer.net
+            })
+        })
+        .collect();
+    let data = json!({
+        "asOf": as_of,
+        "agedFrom": if report.basis == "TRANSACTION" { "invoiceDate" } else { "dueDate" },
+        "customerCount": rows.len(),
+        "totalOpenCents": total_open,
+        "overdueCents": total_overdue,
+        "unusedCreditCents": total_credit,
+        "netReceivableCents": report.total_cents,
+        "truncated": truncated,
+        "customers": listed
+    });
+    Ok((data, text))
+}
+
+/// The balance sheet's sections in statement order: the account type each one holds, its key in
+/// the answer, and its heading.
+const BS_SECTIONS: [(&str, &str, &str); 10] = [
+    ("BANK", "bankAccounts", "bank accounts"),
+    ("ACCOUNTS_RECEIVABLE", "accountsReceivable", "accounts receivable"),
+    ("OTHER_CURRENT_ASSET", "otherCurrentAssets", "other current assets"),
+    ("FIXED_ASSET", "fixedAssets", "fixed assets"),
+    ("OTHER_ASSET", "otherAssets", "other assets"),
+    ("ACCOUNTS_PAYABLE", "accountsPayable", "accounts payable"),
+    ("CREDIT_CARD", "creditCards", "credit cards"),
+    ("OTHER_CURRENT_LIABILITY", "otherCurrentLiabilities", "other current liabilities"),
+    ("LONG_TERM_LIABILITY", "longTermLiabilities", "long-term liabilities"),
+    ("EQUITY", "equity", "equity"),
+];
+
+async fn balance_sheet(pool: &SqlitePool, args: &Value) -> Result<(Value, String), String> {
+    let as_of = date_arg(args, "asOf")?.unwrap_or_else(|| Local::now().date_naive());
+    let bs = statements::balance_sheet(pool, as_of).await?;
+
+    let chart: Vec<(i64, Option<String>, String, String, String)> =
+        sqlx::query_as("SELECT id, account_number, full_name, account_type, account_type_name FROM v_chart_of_accounts")
+            .fetch_all(pool)
+            .await
+            .map_err(db_err)?;
+    let chart: std::collections::HashMap<i64, (Option<String>, String, String, String)> =
+        chart.into_iter().map(|(id, number, name, kind, kind_name)| (id, (number, name, kind, kind_name))).collect();
+
+    // One row per account with a balance of its own, as in get_profit_and_loss_summary. The
+    // statement's Net Income line is not an account and is reported as netIncomeCents.
+    let overflow = || "RPT_OVERFLOW: amount out of range".to_string();
+    let mut sections = [Cents::ZERO; 10];
+    let mut accounts = Vec::new();
+    for line in bs.lines.iter().filter(|l| matches!(l.kind, statements::LineKind::Account)) {
+        let (Some(amount), Some(id)) = (line.amount_cents, line.account_id) else { continue };
+        let Some((number, name, kind, kind_name)) = chart.get(&id) else { continue };
+        let Some(idx) = BS_SECTIONS.iter().position(|(code, ..)| code == kind) else { continue };
+        sections[idx] = sections[idx].checked_add(amount).ok_or_else(overflow)?;
+        accounts.push(json!({ "accountId": id, "accountNumber": number, "account": name, "accountType": kind_name, "section": BS_SECTIONS[idx].1, "amountCents": amount }));
+    }
+    let sum = |range: std::ops::Range<usize>| Cents::checked_sum(sections[range].iter().copied()).ok_or_else(overflow);
+    let (current_assets, assets) = (sum(0..3)?, sum(0..5)?);
+    let (current_liabilities, liabilities) = (sum(5..8)?, sum(5..9)?);
+    let equity = sections[9].checked_add(bs.net_income_cents).ok_or_else(overflow)?;
+    if assets != bs.total_assets_cents || liabilities != bs.total_liabilities_cents || equity != bs.total_equity_cents {
+        return Err("RPT_MISMATCH: the account rows do not add up to the statement's totals".into());
+    }
+    let liabilities_and_equity = liabilities.checked_add(equity).ok_or_else(overflow)?;
+
+    let mut text = format!(
+        "Balance sheet as of {as_of}: total assets {} (bank accounts {}, accounts receivable {}), total liabilities {} (accounts payable {}, credit cards {}), total equity {} including net income {} since {}.",
+        plain_amount(assets.get()),
+        plain_amount(sections[0].get()),
+        plain_amount(sections[1].get()),
+        plain_amount(liabilities.get()),
+        plain_amount(sections[5].get()),
+        plain_amount(sections[6].get()),
+        plain_amount(equity.get()),
+        plain_amount(bs.net_income_cents.get()),
+        bs.fiscal_year_start
+    );
+    if !bs.is_balanced {
+        text.push_str(&format!(" Assets differ from liabilities and equity by {}.", plain_amount(bs.difference_cents.get())));
+    }
+    let mut data = json!({
+        "asOf": as_of,
+        "fiscalYearStart": bs.fiscal_year_start,
+        "totalCurrentAssetsCents": current_assets,
+        "totalAssetsCents": assets,
+        "totalCurrentLiabilitiesCents": current_liabilities,
+        "totalLiabilitiesCents": liabilities,
+        "equityAccountsCents": sections[9],
+        "netIncomeCents": bs.net_income_cents,
+        "totalEquityCents": equity,
+        "totalLiabilitiesAndEquityCents": liabilities_and_equity,
+        "balanced": bs.is_balanced,
+        "differenceCents": bs.difference_cents,
+        "accounts": accounts
+    });
+    for ((_, key, _), amount) in BS_SECTIONS.iter().zip(sections).filter(|((code, ..), _)| *code != "EQUITY") {
+        data[format!("{key}Cents")] = json!(amount);
+    }
+    Ok((data, text))
+}
+
+/// The account `accountId` or `account` (a number or a name) names: its id and account number.
+async fn account_arg(pool: &SqlitePool, args: &Value) -> Result<(i64, Option<String>), String> {
+    let name = match args.get("account") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim()),
+        Some(_) => return Err("account must be an account number or name".into()),
+    };
+    match (int_arg(args, "accountId")?, name) {
+        (Some(_), Some(_)) => Err("Give accountId or account, not both".into()),
+        (None, None) => Err("Give accountId or account; get_trial_balance lists accounts with their ids".into()),
+        (Some(id), None) => {
+            let number: Option<Option<String>> =
+                sqlx::query_scalar("SELECT account_number FROM chart_of_accounts WHERE id = ?1").bind(id).fetch_optional(pool).await.map_err(db_err)?;
+            number.map(|number| (id, number)).ok_or_else(|| format!("No account has accountId {id}; get_trial_balance lists accounts with their ids"))
+        }
+        (None, Some(name)) => {
+            let found: Vec<(i64, Option<String>, String)> = sqlx::query_as(
+                "SELECT id, account_number, full_name FROM v_chart_of_accounts
+                 WHERE account_number = ?1 OR full_name = ?1 COLLATE NOCASE OR name = ?1 COLLATE NOCASE
+                 ORDER BY full_name COLLATE NOCASE",
+            )
+            .bind(name)
+            .fetch_all(pool)
+            .await
+            .map_err(db_err)?;
+            // A number wins over a name, and a full name over a subaccount's short name.
+            let by_number: Vec<_> = found.iter().filter(|(_, number, _)| number.as_deref() == Some(name)).collect();
+            let by_full_name: Vec<_> = found.iter().filter(|(_, _, full)| full.to_lowercase() == name.to_lowercase()).collect();
+            let chosen = match (by_number.as_slice(), by_full_name.as_slice(), found.as_slice()) {
+                ([one], ..) | (_, [one], _) => Some(*one),
+                (_, _, [one]) => Some(one),
+                _ => None,
+            };
+            match chosen {
+                Some((id, number, _)) => Ok((*id, number.clone())),
+                None if found.is_empty() => Err(format!("No account has the number or name \"{name}\"; get_trial_balance lists accounts")),
+                None => Err(format!(
+                    "More than one account matches \"{name}\": {}. Give the full name or accountId",
+                    found.iter().map(|(id, _, full)| format!("{full} (accountId {id})")).collect::<Vec<_>>().join(", ")
+                )),
+            }
+        }
+    }
+}
+
+async fn account_transactions(pool: &SqlitePool, args: &Value) -> Result<(Value, String), String> {
+    let limit = limit_arg(args, DEFAULT_TRANSACTION_ROWS, MAX_TRANSACTION_ROWS)?;
+    let (account_id, account_number) = account_arg(pool, args).await?;
+    let (start, end) = date_range(pool, args).await?;
+    // The same rows and running balance as the account's register in the app.
+    let register = registers::account_register(pool, account_id, Some(start), Some(end), false).await?;
+
+    let overflow = || "RPT_OVERFLOW: amount out of range".to_string();
+    let (mut total_debit, mut total_credit) = (0i64, 0i64);
+    for row in &register.rows {
+        total_debit = total_debit.checked_add(row.debit_cents).ok_or_else(overflow)?;
+        total_credit = total_credit.checked_add(row.credit_cents).ok_or_else(overflow)?;
+    }
+    let count = register.rows.len();
+    let truncated = count > limit;
+    let label = account_number.as_deref().map(|n| format!("{n} {}", register.account_name)).unwrap_or_else(|| register.account_name.clone());
+    let mut text = format!(
+        "{label} ({}) {start} to {end}: opening balance {}, debits {}, credits {}, closing balance {}, {}.",
+        register.account_type_name,
+        plain_amount(register.opening_balance_cents),
+        plain_amount(total_debit),
+        plain_amount(total_credit),
+        plain_amount(register.ending_balance_cents),
+        count_of(count as i64, "transaction")
+    );
+    if truncated {
+        text.push_str(&format!(" The most recent {limit} are listed."));
+    }
+    let transactions: Vec<Value> = register.rows[count.saturating_sub(limit)..]
+        .iter()
+        .map(|row| {
+            let detail =
+                [row.num.as_deref(), row.party_name.as_deref(), row.memo.as_deref()].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>();
+            text.push_str(&format!(
+                "\n{} {}{}{}: debit {} credit {} balance {}",
+                row.entry_date,
+                row.source_type,
+                if detail.is_empty() { "" } else { " " },
+                detail.join(" · "),
+                plain_amount(row.debit_cents),
+                plain_amount(row.credit_cents),
+                plain_amount(row.balance_cents)
+            ));
+            json!({
+                "date": row.entry_date,
+                "entryNumber": row.entry_number,
+                "type": row.source_type,
+                "number": row.num,
+                "name": row.party_name,
+                "memo": row.memo,
+                "otherAccount": row.split,
+                "debitCents": row.debit_cents,
+                "creditCents": row.credit_cents,
+                "balanceCents": row.balance_cents,
+                "voided": row.is_voided
+            })
+        })
+        .collect();
+    let data = json!({
+        "accountId": account_id,
+        "accountNumber": account_number,
+        "account": register.account_name,
+        "accountType": register.account_type_name,
+        "normalBalance": if register.is_debit_normal { "debit" } else { "credit" },
+        "startDate": start,
+        "endDate": end,
+        "openingBalanceCents": register.opening_balance_cents,
+        "closingBalanceCents": register.ending_balance_cents,
+        "totalDebitCents": total_debit,
+        "totalCreditCents": total_credit,
+        "transactionCount": count,
+        "truncated": truncated,
+        "transactions": transactions
     });
     Ok((data, text))
 }
@@ -536,7 +1136,11 @@ async fn call_tool(pool: &SqlitePool, name: &str, args: &Value) -> Option<Result
     Some(match name {
         "get_trial_balance" => trial_balance(pool, args).await,
         "get_profit_and_loss_summary" => profit_and_loss(pool, args).await,
-        "get_overdue_aging_metrics" => overdue_aging(pool, args).await,
+        "get_overdue_aging_metrics" => aging_metrics(pool, args, &RECEIVABLE).await,
+        "get_payables_aging_metrics" => aging_metrics(pool, args, &PAYABLE).await,
+        "get_balance_sheet_summary" => balance_sheet(pool, args).await,
+        "get_account_transactions" => account_transactions(pool, args).await,
+        "get_receivables_by_customer" => receivables_by_customer(pool, args).await,
         _ => return None,
     })
 }
@@ -582,7 +1186,7 @@ pub async fn handle_message(pool: &SqlitePool, message: Value) -> Option<Value> 
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": { "name": "localbooks", "title": "Tillhouse", "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": "Read-only accounting summaries from the Tillhouse company file open on this computer. All amounts are integer cents in the company's home currency; divide by 100 for display. Nothing here can change the books."
+                    "instructions": "Read-only accounting summaries and account transactions from the Tillhouse company file open on this computer. All amounts are integer cents in the company's home currency; divide by 100 for display. Nothing here can change the books."
                 }),
             )
         }
