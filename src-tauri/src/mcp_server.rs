@@ -303,7 +303,7 @@ fn aging_output_schema(side: &AgingSide) -> Value {
             "items": {
                 "type": "object",
                 "properties": {
-                    side.number_key: { "type": ["integer", "string", "null"] },
+                    side.number_key: { "type": if side.payable { json!(["string", "null"]) } else { json!(["integer", "string", "null"]) } },
                     side.party_key: { "type": "string" },
                     side.date_key: { "type": "string", "format": "date" },
                     "dueDate": { "type": "string", "format": "date" },
@@ -879,9 +879,9 @@ async fn receivables_by_customer(pool: &SqlitePool, args: &Value) -> Result<(Val
     rows.sort_by(|(a, ..), (b, ..)| b.net.cmp(&a.net).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
 
     let mut text = format!(
-        "Receivables by customer as of {as_of}: {} owe {} on open invoices ({} overdue); net of unused credit {}.",
-        count_of(rows.len() as i64, "customer"),
+        "Receivables by customer as of {as_of}: {} owed on open invoices by {} ({} overdue); net of unused credit {}.",
         plain_amount(total_open.get()),
+        count_of(rows.len() as i64, "customer"),
         plain_amount(total_overdue.get()),
         plain_amount(report.total_cents.get())
     );

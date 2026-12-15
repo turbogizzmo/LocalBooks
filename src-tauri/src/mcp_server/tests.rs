@@ -873,7 +873,9 @@ async fn receivables_by_customer_lists_who_owes_most_first() {
         (Some(0), Some(0), Some(0))
     );
     assert!(
-        text.starts_with("Receivables by customer as of 2026-06-30: 4 customers owe 1600.00 on open invoices (1000.00 overdue); net of unused credit 1530.00."),
+        text.starts_with(
+            "Receivables by customer as of 2026-06-30: 1600.00 owed on open invoices by 4 customers (1000.00 overdue); net of unused credit 1530.00."
+        ),
         "{text}"
     );
     assert!(text.contains("\nBig Account: 1100.00 net, 500.00 overdue"), "{text}");
