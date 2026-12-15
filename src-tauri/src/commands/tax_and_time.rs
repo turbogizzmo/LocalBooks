@@ -14,6 +14,7 @@ handlers![
     get_timesheet_week,
     list_unbilled_costs,
     list_unbilled_time,
+    get_costs_not_offered,
     set_reimbursement_account,
     get_billing_defaults,
     bill_costs,
@@ -37,6 +38,12 @@ pub async fn get_timesheet_week(db: State<'_, Db>, date: NaiveDate) -> Result<Ti
 #[tauri::command]
 pub async fn list_unbilled_costs(db: State<'_, Db>, customer_id: Option<i64>) -> Result<Vec<UnbilledCost>, String> {
     billable_costs::list_unbilled(&db.pool().await, customer_id).await
+}
+
+/// What the billable lists leave out for a customer or job, and why (`billable_costs::not_offered`).
+#[tauri::command]
+pub async fn get_costs_not_offered(db: State<'_, Db>, customer_id: i64) -> Result<billable_costs::NotOffered, String> {
+    billable_costs::not_offered(&db.pool().await, customer_id).await
 }
 
 #[tauri::command]

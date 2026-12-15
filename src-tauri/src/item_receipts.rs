@@ -597,7 +597,7 @@ async fn write_receipt_bill(tx: &mut Transaction<'_, Sqlite>, input: &ReceiptBil
             _ => None,
         };
         // Billable by the company's preference, as on a bill entered by hand.
-        let billable = crate::expenses::is_billable(tx, None, *customer).await?;
+        let billable = crate::expenses::is_billable(tx, None, *customer, Some(*account)).await?;
         sqlx::query(
             "INSERT INTO bill_lines (bill_id, line_number, memo, account_id, amount_cents, quantity_e4, rate_cents, product_service_id, class_id, customer_id, is_billable)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",

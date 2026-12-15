@@ -36,7 +36,7 @@ export const screens = {
     guide: 'backups-and-company-files',
   },
   'settings/ai': {
-    help: 'Let an AI assistant on this computer read a few summaries of your books through the Model Context Protocol (MCP). It can’t change anything and answers only on this computer; off until an Admin turns it on.',
+    help: 'Let an AI assistant on this computer read your books (statements, aging and one account’s transactions) through the Model Context Protocol (MCP). It can’t change anything and answers only on this computer; off until an Admin turns it on.',
     guide: 'ai-assistant',
   },
   'settings/users': {
@@ -44,7 +44,7 @@ export const screens = {
     guide: 'users-and-passwords',
   },
   'settings/updates': {
-    help: 'The version you are using, whether Tillhouse checks for a newer one when it starts, Check for updates, and going back to the previous version if a new one has a problem.',
+    help: 'The version you are using, whether Tillhouse checks for a newer one when it starts and every few hours while it is open, Check for updates, and going back to the previous version if a new one has a problem.',
     guide: 'troubleshooting',
   },
 };
@@ -253,7 +253,7 @@ export const topics = [
   {
     id: 'mcp', area: 'company', views: ['settings/ai', 'reports', 'dashboard'],
     title: 'Connect Claude, Cursor or another AI assistant (local MCP)',
-    body: 'Turn on AI Access (MCP) to let an assistant on this computer read your trial balance, profit and loss summary and overdue receivables; it cannot change anything, and it answers only on this computer. Copy the ready-made Claude Code command, or the JSON configuration for clients such as Claude Desktop or Cursor.',
+    body: 'Turn on AI Access (MCP) to let an assistant on this computer read your trial balance, profit and loss, balance sheet, the transactions of one account, what each customer owes you and what you owe vendors; it cannot change anything, and it answers only on this computer. Copy the ready-made Claude Code command, or the JSON configuration for clients such as Claude Desktop or Cursor.',
     keywords: 'ai claude cursor mcp model context protocol assistant chatgpt token llm',
     go: { label: 'Go to AI Access', view: 'settings/ai' },
     guide: 'ai-assistant',

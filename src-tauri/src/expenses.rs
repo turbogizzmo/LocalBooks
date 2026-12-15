@@ -229,18 +229,34 @@ pub async fn post_vendor_bill(pool: &SqlitePool, input: BillInput) -> Result<Bil
 }
 
 /// Whether a line is billable: only with a customer or job, and by the company default when the
-/// form didn't say.
-pub(crate) async fn is_billable(tx: &mut Transaction<'_, Sqlite>, billable: Option<bool>, customer_id: Option<i64>) -> Result<bool, String> {
+/// form didn't say. The default marks only a line on an expense account (`account_id`): that is
+/// the cost billing can charge on, while a stock item or an asset bought for a job is job-costed
+/// but not billed at cost.
+pub(crate) async fn is_billable(
+    tx: &mut Transaction<'_, Sqlite>,
+    billable: Option<bool>,
+    customer_id: Option<i64>,
+    account_id: Option<i64>,
+) -> Result<bool, String> {
     if customer_id.is_none() {
         return Ok(false);
     }
     match billable {
         Some(b) => Ok(b),
         None => {
+            let class: Option<String> = sqlx::query_scalar("SELECT classification FROM v_chart_of_accounts WHERE id = ?1")
+                .bind(account_id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(db_err)?;
+            if class.as_deref() != Some("EXPENSE") {
+                return Ok(false);
+            }
             let key = crate::preferences::tax_time::EXPENSES_BILLABLE;
             let saved: Option<String> =
                 sqlx::query_scalar("SELECT value FROM system_preferences WHERE key = ?1").bind(key).fetch_optional(&mut **tx).await.map_err(db_err)?;
-            Ok(saved.as_deref() == Some("true"))
+            // On unless turned off: the default in `preferences::DEFAULTS`.
+            Ok(saved.as_deref() != Some("false"))
         }
     }
 }
@@ -349,7 +365,7 @@ pub(crate) async fn write_bill_carrying(tx: &mut Transaction<'_, Sqlite>, input:
             crate::job_reports::check_job(tx, job, &format!("BILL: line {n}")).await?;
         }
 
-        let billable = is_billable(tx, line.billable, line.customer_id).await?;
+        let billable = is_billable(tx, line.billable, line.customer_id, Some(line.account_id)).await?;
         sqlx::query(
             "INSERT INTO bill_lines (bill_id, line_number, memo, account_id, amount_cents, quantity_e4, rate_cents, product_service_id, class_id, customer_id, is_billable)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
@@ -754,7 +770,7 @@ pub(crate) async fn write_expense(tx: &mut Transaction<'_, Sqlite>, input: &Expe
         if let Some(job) = line.customer_id {
             crate::job_reports::check_job(tx, job, &format!("EXP: split line {}", idx + 1)).await?;
         }
-        let billable = is_billable(tx, line.billable, line.customer_id).await?;
+        let billable = is_billable(tx, line.billable, line.customer_id, Some(line.account_id)).await?;
         sqlx::query(
             "INSERT INTO expense_lines (expense_id, line_number, account_id, amount_cents, memo, class_id, customer_id, is_billable) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         )

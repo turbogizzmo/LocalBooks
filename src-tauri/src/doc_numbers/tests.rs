@@ -216,6 +216,40 @@ async fn an_edited_invoice_keeps_its_number_and_a_duplicate_takes_the_next() {
     assert!(sqlx::query("UPDATE invoices SET is_replaced = 1 WHERE id = ?1").bind(copy.id).execute(&pool).await.is_err());
 }
 
+/// A tester recorded an invoice under the wrong number: editing it with another number renumbers it.
+#[tokio::test]
+async fn an_edited_invoice_can_be_renumbered() {
+    let pool = test_pool().await;
+    let income = services(&pool).await;
+    let first = create_and_post_invoice(&pool, invoice(Some(1200), "Acme", income)).await.unwrap();
+    let other = create_and_post_invoice(&pool, invoice(Some(1300), "Bayside", income)).await.unwrap();
+    let number_of = async |id: i64| -> i64 { sqlx::query_scalar("SELECT invoice_number FROM invoices WHERE id = ?1").bind(id).fetch_one(&pool).await.unwrap() };
+
+    // Its own number again is no change; another invoice's number is refused and nothing is saved.
+    let same = crate::edits::replace_invoice(&pool, first.id, invoice(Some(1200), "Acme", income)).await.unwrap();
+    assert_eq!(number_of(same).await, 1200);
+    let err = crate::edits::replace_invoice(&pool, same, invoice(Some(1300), "Acme", income)).await.unwrap_err();
+    assert!(err.starts_with("DOC_NUMBER_TAKEN: Invoice #1300 is already used (Bayside"), "{err}");
+    let live: bool = sqlx::query_scalar("SELECT is_voided = 0 AND is_replaced = 0 FROM invoices WHERE id = ?1").bind(same).fetch_one(&pool).await.unwrap();
+    assert!(live, "a refused number leaves the invoice as it was");
+
+    // A free number renumbers it: the entry and the audit trail name the new number.
+    let renumbered = crate::edits::replace_invoice(&pool, same, invoice(Some(1250), "Acme", income)).await.unwrap();
+    assert_eq!(number_of(renumbered).await, 1250);
+    let memo: String = sqlx::query_scalar("SELECT e.memo FROM journal_entries e JOIN invoices i ON i.journal_entry_id = e.id WHERE i.id = ?1")
+        .bind(renumbered)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(memo.starts_with("Invoice #1250"), "{memo}");
+
+    // The old number belongs to no current invoice, so it can be used again; new ones carry on from the highest.
+    let reused = create_and_post_invoice(&pool, invoice(Some(1200), "Cedar", income)).await.unwrap();
+    assert_eq!(reused.invoice_number, 1200);
+    let next = create_and_post_invoice(&pool, invoice(None, "Cedar", income)).await.unwrap();
+    assert_eq!(next.invoice_number, other.invoice_number + 1);
+}
+
 #[tokio::test]
 async fn a_part_paid_invoice_keeps_its_number_and_its_payment_when_edited() {
     let pool = test_pool().await;

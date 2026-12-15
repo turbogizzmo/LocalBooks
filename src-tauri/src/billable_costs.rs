@@ -202,6 +202,84 @@ pub async fn list_unbilled(pool: &SqlitePool, customer_id: Option<i64>) -> Resul
     .collect()
 }
 
+/// A cost for a customer or job that isn't marked billable, so no list offers it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct UnmarkedCost {
+    pub source: String,
+    pub line_id: i64,
+    pub date: String,
+    pub vendor_name: Option<String>,
+    pub account_name: String,
+    pub memo: Option<String>,
+    /// In the currency of its expense (`currency_code`; none is the home currency).
+    pub amount_cents: i64,
+    pub currency_code: Option<String>,
+}
+
+/// Unbilled costs and time entered for another name of the same customer: one of its jobs, or
+/// the customer a job belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct BillableElsewhere {
+    pub customer_id: i64,
+    pub customer_name: String,
+    pub costs: i64,
+    pub time: i64,
+}
+
+/// What Add billable costs… can't list for a customer or job, so an empty list explains itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotOffered {
+    /// The latest costs entered for this customer or job with Bill? unticked ([`UNMARKED_SHOWN`] at most).
+    pub unmarked: Vec<UnmarkedCost>,
+    /// How many there are in all.
+    pub unmarked_count: i64,
+    pub elsewhere: Vec<BillableElsewhere>,
+}
+
+/// How many unmarked costs [`not_offered`] lists.
+pub const UNMARKED_SHOWN: i64 = 10;
+
+/// Why a customer's or job's costs may be missing from the billable lists: costs entered for it
+/// with Bill? unticked (a cost is billable only when its line says so), and billable costs and
+/// time entered for one of its jobs or for the customer its job belongs to (each is billed to the
+/// name it was entered for).
+pub async fn not_offered(pool: &SqlitePool, customer_id: i64) -> Result<NotOffered, String> {
+    // The same lines as the billable list, with the Bill? box unticked instead of ticked.
+    let unmarked_lines = UNBILLED.replace("is_billable = 1", "is_billable = 0");
+    let unmarked: Vec<UnmarkedCost> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT source, line_id, date, vendor_name, account_name, memo, amount_cents, currency_code FROM ({unmarked_lines})
+         WHERE customer_id = ?1 ORDER BY date DESC, source, line_id DESC LIMIT ?2"
+    )))
+    .bind(customer_id)
+    .bind(UNMARKED_SHOWN)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let unmarked_count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM ({unmarked_lines}) WHERE customer_id = ?1")))
+        .bind(customer_id)
+        .fetch_one(pool)
+        .await
+        .map_err(db_err)?;
+    let elsewhere: Vec<BillableElsewhere> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT c.id AS customer_id, c.name AS customer_name,
+                (SELECT COUNT(*) FROM ({UNBILLED}) u WHERE u.customer_id = c.id) AS costs,
+                (SELECT COUNT(*) FROM ({UNBILLED_TIME}) t WHERE t.customer_id = c.id AND t.product_service_id IS NOT NULL) AS time
+         FROM customers c
+         WHERE c.id <> ?1 AND (c.parent_id = ?1 OR c.id = (SELECT parent_id FROM customers WHERE id = ?1))
+           AND (EXISTS (SELECT 1 FROM ({UNBILLED}) u WHERE u.customer_id = c.id)
+                OR EXISTS (SELECT 1 FROM ({UNBILLED_TIME}) t WHERE t.customer_id = c.id AND t.product_service_id IS NOT NULL))
+         ORDER BY c.name COLLATE NOCASE"
+    )))
+    .bind(customer_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(NotOffered { unmarked, unmarked_count, elsewhere })
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CostRef {

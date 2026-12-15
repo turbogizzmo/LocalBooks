@@ -6,6 +6,42 @@ becomes its release notes on GitHub and in the app's update window (see
 
 ## [Unreleased]
 
+- **A copy of Tillhouse left open still hears about new versions.** Tillhouse used to look for a
+  newer version only when it started, so if you kept it open for days you were never told. It now
+  looks again every six hours while it is open. **Later** hides the notice until you restart or a
+  newer version comes out.
+- **An AI assistant can answer four more questions.** With **Settings › AI Access (MCP)** turned
+  on, a connected assistant can now read what you owe vendors and which bills are late, the
+  balance sheet (including your cash position), the transactions of one account for a date range,
+  and what each customer owes, the one owing most first. As before, it can only read; nothing it
+  does can change your books.
+
+## [0.17.2]
+
+- **Updates keep arriving after the project moves to its new address.** Tillhouse now also checks
+  for updates at the address the project will have once it is renamed on GitHub, so installed
+  copies go on finding new versions after the move. Nothing changes until then.
+
+- **A cost for a customer is billable unless you say otherwise.** Choosing a **Customer:Job** on a
+  check, expense, card charge or bill line now ticks **Bill?** for you, as desktop accounting
+  programs do; untick it on a cost you won't charge on. Before, **Bill?** started unticked, so a
+  cost given a customer didn't show up to invoice. This applies to new costs in every company
+  that hasn't set **Mark all expenses as billable** in **Preferences › Time & Expenses**; turn it
+  off there if you assign costs to jobs without billing them. Stock items and assets bought for a
+  job are not ticked for you, including on a bill entered for received items; tick **Bill?** on
+  the bill yourself to charge one on.
+- **Correct an invoice number after it is recorded.** Open the invoice, type the right number in
+  **Invoice #** and save. The box used to be locked once an invoice was saved. A number another
+  invoice uses is refused, as on a new invoice; payments and credits stay applied.
+- **A card charge typed in the register can be billed to a customer.** In a credit card or bank
+  register, **Splits…** shows **Customer:Job** and **Bill?**, but the **Bill?** tick was dropped
+  when the row was recorded, so the charge never showed up to invoice. It is kept now. Charges
+  recorded this way before need **Bill?** ticked again: open the charge, tick it and save.
+- **Add billable costs… says why a cost isn't listed.** When a cost you expect is missing, the
+  window now shows the costs entered for the customer with **Bill?** unticked and how to mark
+  them, and names the customer's jobs (or the job's customer) that have unbilled costs or time, so
+  an empty list is no longer a dead end.
+
 ## [0.17.1]
 
 0.17.0 was never published, so this update also brings its changes: progress invoicing, the

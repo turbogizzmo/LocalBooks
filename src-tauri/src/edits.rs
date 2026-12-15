@@ -63,7 +63,9 @@ async fn entry_of(tx: &mut Transaction<'_, Sqlite>, table: &str, id: i64) -> Res
 
 /// Replaces an invoice with an edited one; returns the new invoice's id. Payments, applied credits
 /// and bounced checks stay applied to the edited invoice, and it keeps the original's number: the
-/// voided original is marked replaced, which frees the number for it (migration 0162).
+/// voided original is marked replaced, which frees the number for it (migration 0162). A number
+/// given in `input` renumbers the invoice instead (a mistyped number is corrected by editing); one
+/// another invoice uses is refused, as on a new invoice (`doc_numbers`).
 pub async fn replace_invoice(pool: &SqlitePool, invoice_id: i64, input: InvoiceInput) -> Result<i64, String> {
     run(pool, async |tx| {
         let old = live_entry(tx, "invoices", invoice_id, "invoice").await?;
@@ -77,7 +79,7 @@ pub async fn replace_invoice(pool: &SqlitePool, invoice_id: i64, input: InvoiceI
             .fetch_one(&mut **tx)
             .await
             .map_err(db_err)?;
-        let input = InvoiceInput { invoice_number: Some(number), ..input.clone() };
+        let input = InvoiceInput { invoice_number: Some(input.invoice_number.unwrap_or(number)), ..input.clone() };
         let new_id = crate::invoices::write_invoice_reimbursing(tx, &input, &carried, &reimbursed).await?;
         let new_entry = entry_of(tx, "invoices", new_id).await?;
         record(tx, old, new_entry).await?;

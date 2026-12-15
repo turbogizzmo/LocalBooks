@@ -1,8 +1,9 @@
 # Connect an AI assistant (MCP)
 
 Tillhouse can let an AI assistant on your computer (Claude Code, Claude Desktop, Cursor or any
-other MCP client) read three summaries: the trial balance, a profit and loss summary, and overdue
-receivables. The assistant can't post, void or change anything.
+other MCP client) read your books: the trial balance, profit and loss, the balance sheet, one
+account's transactions, and what customers owe you and what you owe vendors. The assistant can't
+post, void or change anything.
 
 ## Turn it on
 
@@ -44,6 +45,26 @@ Amounts come back as whole cents in your home currency.
   beside the invoices, not subtracted inside the groups. The answer also carries the Accounts
   Receivable balance from the ledger and says when the two differ; **Accounting › Clean Up Books ›
   Subledgers vs. ledger** shows what's behind a difference.
+- **Receivables by customer** (`get_receivables_by_customer`): what each customer owed on a date,
+  the customer owing most first, with the same day groups, the overdue amount, how many days the
+  oldest invoice is overdue and any credit not yet used. It lists 25 customers unless the
+  assistant asks for more (up to 200); the totals always cover every customer.
+- **Payables aging** (`get_payables_aging_metrics`): what you owed vendors on a date, grouped as
+  current, 1–30, 31–60 and 61+ days past due, with the 10 most overdue bills. It's the same
+  balance as **Reports › A/P Aging** and works like overdue receivables: vendor credit you haven't
+  used is shown beside the bills, and the answer says when the Accounts Payable balance in the
+  ledger differs. Goods received whose bills aren't entered yet are reported as a separate figure.
+- **Balance sheet** (`get_balance_sheet_summary`): bank accounts (your cash position), accounts
+  receivable, other assets, accounts payable, credit cards, other liabilities and equity as of a
+  date, with each account's balance. Net income is this fiscal year's profit to that date, as on
+  **Reports › Balance Sheet**; earlier years' profit is in Retained Earnings.
+- **Transactions of one account** (`get_account_transactions`): what was posted to an account in
+  a date range, oldest first, each with its debit or credit and the balance after it, as in the
+  account's register. The assistant names the account by its number or name. Subaccounts aren't
+  included; ask for each one. With no dates it covers this fiscal year to date. It lists 100
+  transactions unless the assistant asks for more (up to 500); when the range holds more, the
+  most recent ones are listed and the opening and closing balances and totals still cover the
+  whole range.
 
 If the assistant sends an argument a tool doesn't take, such as a misspelled date name, it gets
 an error that names it instead of an answer for today.

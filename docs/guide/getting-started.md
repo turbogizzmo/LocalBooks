@@ -280,7 +280,7 @@ These company preferences (Admins only) change how Tillhouse works out tax, time
 | **Finance Charge** | **Calculate charges from** the due date or the invoice date | Where interest starts. An invoice is overdue by its due date and grace days either way | Due date |
 | **Time & Expenses** | **First day of work week** | Weekly timesheets start on it | Monday |
 | **Time & Expenses** | **Mark all time entries as billable** | New time and timesheet rows start with Billable ticked | Off |
-| **Time & Expenses** | **Mark all expenses as billable** | Expense, check and bill lines given a Customer:Job start with **Bill?** ticked | Off |
+| **Time & Expenses** | **Mark all expenses as billable** | Expense, check and bill lines given a Customer:Job start with **Bill?** ticked | On |
 | **Time & Expenses** | **Track reimbursed expenses as income**, the income account, **Default markup** and markup account | How **Sales › Bill Costs** invoices billable expenses (see below) | Off, 0% |
 | **Tax: 1099** | **Do you file 1099s?** | Off hides the 1099 box on vendors, the 1099 reports and the 1099 deadline | On |
 | **Tax: 1099** | **Accounts to boxes** | Which 1099-NEC or 1099-MISC box each expense account's payments go in | None mapped |
@@ -299,7 +299,7 @@ default.
 
 ### Bill billable expenses to a customer
 
-1. On a check, expense or bill, give the line a **Customer:Job** and tick **Bill?**. A charge
+1. On a check, expense or bill, give the line a **Customer:Job**; **Bill?** ticks itself (untick it on a cost you won't charge on). A charge
    under the split lines, such as freight, takes a **Customer:Job** and **Bill?** the same way.
 2. Open **Sales › Bill Costs**, pick the customer, tick the costs and check the **Markup %**.
 3. Click **Create invoice**. Each cost becomes a line, crediting its expense account back (or the

@@ -255,7 +255,7 @@ pub async fn write(tx: &mut Transaction<'_, Sqlite>, doc: PurchaseDoc, id: i64, 
     for (line, amount) in form.iter().zip(amounts) {
         let billable = match (doc, line.kind) {
             (PurchaseDoc::VendorCredit, _) | (_, PurchaseLineKind::Discount) => false,
-            _ => crate::expenses::is_billable(tx, line.billable, line.customer_id).await?,
+            _ => crate::expenses::is_billable(tx, line.billable, line.customer_id, Some(line.account_id)).await?,
         };
         sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(id)

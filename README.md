@@ -561,13 +561,17 @@ Security reports: see [SECURITY.md](SECURITY.md).
 
 *Settings › AI Access (MCP)* starts a small [Model Context Protocol](https://modelcontextprotocol.io)
 server at `http://127.0.0.1:8321/mcp`. Through it, an AI assistant on the same computer (Claude
-Code, Claude Desktop, or any MCP client with Streamable HTTP) can call three **read-only** tools:
+Code, Claude Desktop, or any MCP client with Streamable HTTP) can call seven **read-only** tools:
 
 | Tool | Returns |
 |---|---|
 | `get_trial_balance` | Debit/credit balance of every account as of a date |
 | `get_profit_and_loss_summary` | Revenue, gross profit, expenses, net income, and per-account amounts for a range (default: fiscal year to date) |
 | `get_overdue_aging_metrics` | Receivables by days past due, overdue share, and the most overdue invoices |
+| `get_receivables_by_customer` | What each customer owes, the one owing most first, by days past due |
+| `get_payables_aging_metrics` | Payables by days past due, overdue share, and the most overdue bills |
+| `get_balance_sheet_summary` | Assets, liabilities and equity as of a date, by section and by account |
+| `get_account_transactions` | One account's transactions for a date range with a running balance (row limit) |
 
 - **Off by default.** It uses tokio's own networking (no web framework) and opens no outbound
   connections.

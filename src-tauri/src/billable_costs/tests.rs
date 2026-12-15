@@ -36,10 +36,11 @@ async fn billable_expenses_are_invoiced_with_markup_and_reduce_the_expense() {
         (account(&pool, "1010").await, account(&pool, "6250").await, account(&pool, "6300").await, account(&pool, "4100").await);
     let acme = crate::sales::create_customer(&pool, "Acme", None).await.unwrap().id;
 
-    // Not marked: not billable (Preferences › "Mark all expenses as billable" is off by default).
+    // With Preferences › "Mark all expenses as billable" turned off, a line the form didn't mark isn't billable.
+    crate::preferences::set(&pool, "expenses_billable_default", "false").await.unwrap();
     crate::expenses::post_expense(&pool, check(checking, supplies, rent, acme, None)).await.unwrap();
     assert!(list_unbilled(&pool, None).await.unwrap().is_empty());
-    // With the preference on, a line for a customer is billable unless the form says otherwise.
+    // On, a line for a customer is billable unless the form says otherwise.
     crate::preferences::set(&pool, "expenses_billable_default", "true").await.unwrap();
     crate::expenses::post_expense(&pool, check(checking, supplies, rent, acme, None)).await.unwrap();
     crate::expenses::post_expense(&pool, check(checking, supplies, rent, acme, Some(false))).await.unwrap();
@@ -551,4 +552,89 @@ async fn a_charge_line_on_a_bill_or_check_is_billed_on_to_its_job() {
 
 fn json_true() -> serde_json::Value {
     serde_json::Value::Bool(true)
+}
+
+/// "Add billable costs… shows nothing" (a tester's card charge): what the list leaves out is
+/// reported with the reason, so the form can say why and what to do.
+#[tokio::test]
+async fn costs_the_list_leaves_out_are_reported_with_the_reason() {
+    let pool = test_pool().await;
+    let (checking, supplies, rent) = (account(&pool, "1010").await, account(&pool, "6250").await, account(&pool, "6300").await);
+    let acme = crate::sales::create_customer(&pool, "Acme", None).await.unwrap().id;
+    let kitchen = crate::sales::create_customer(&pool, "Acme:Kitchen", None).await.unwrap().id;
+    let other = crate::sales::create_customer(&pool, "Bayside", None).await.unwrap().id;
+
+    // Nothing entered: nothing to explain.
+    assert_eq!(not_offered(&pool, acme).await.unwrap(), NotOffered { unmarked: Vec::new(), unmarked_count: 0, elsewhere: Vec::new() });
+
+    // For Acme with Bill? unticked; for its job and for another customer, billable.
+    crate::expenses::post_expense(&pool, check(checking, supplies, rent, acme, Some(false))).await.unwrap();
+    crate::expenses::post_expense(&pool, check(checking, supplies, rent, kitchen, Some(true))).await.unwrap();
+    crate::expenses::post_expense(&pool, check(checking, supplies, rent, other, Some(true))).await.unwrap();
+    assert!(list_unbilled(&pool, Some(acme)).await.unwrap().is_empty());
+
+    let acme_misses = not_offered(&pool, acme).await.unwrap();
+    assert_eq!(acme_misses.unmarked_count, 1);
+    assert_eq!(
+        acme_misses.unmarked.iter().map(|c| (c.source.as_str(), c.vendor_name.as_deref(), c.memo.as_deref(), c.amount_cents)).collect::<Vec<_>>(),
+        [("EXPENSE", Some("Harbor Hardware"), Some("Lumber"), 20_000)]
+    );
+    assert_eq!(acme_misses.elsewhere, [BillableElsewhere { customer_id: kitchen, customer_name: "Acme:Kitchen".into(), costs: 1, time: 0 }]);
+
+    // From the job, the customer it belongs to is the other name; Acme has nothing billable, so it isn't named.
+    let kitchen_misses = not_offered(&pool, kitchen).await.unwrap();
+    assert_eq!((kitchen_misses.unmarked_count, kitchen_misses.elsewhere.len()), (0, 0));
+    crate::expenses::post_expense(&pool, check(checking, supplies, rent, acme, Some(true))).await.unwrap();
+    assert_eq!(
+        not_offered(&pool, kitchen).await.unwrap().elsewhere,
+        [BillableElsewhere { customer_id: acme, customer_name: "Acme".into(), costs: 1, time: 0 }]
+    );
+
+    // Once the job's cost is billed it is no longer reported.
+    let cost = list_unbilled(&pool, Some(kitchen)).await.unwrap().remove(0);
+    bill_costs(
+        &pool,
+        BillCostsInput {
+            customer_id: kitchen,
+            costs: vec![CostRef { source: cost.source, line_id: cost.line_id }],
+            time: Vec::new(),
+            issue_date: d(10),
+            due_date: d(31),
+            markup_percent: None,
+            tax_rate_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(not_offered(&pool, acme).await.unwrap().elsewhere.is_empty());
+}
+
+/// A new company, nothing set: a cost given a customer is billable, as accountants coming from
+/// desktop accounting expect; without a customer it never is.
+#[tokio::test]
+async fn a_cost_for_a_customer_is_billable_by_default() {
+    let pool = test_pool().await;
+    let (checking, supplies, rent) = (account(&pool, "1010").await, account(&pool, "6250").await, account(&pool, "6300").await);
+    let acme = crate::sales::create_customer(&pool, "Acme", None).await.unwrap().id;
+    assert_eq!(crate::preferences::get(&pool, "expenses_billable_default").await.unwrap(), "true");
+    crate::expenses::post_expense(&pool, check(checking, supplies, rent, acme, None)).await.unwrap();
+    let unbilled = list_unbilled(&pool, None).await.unwrap();
+    assert_eq!(unbilled.iter().map(|c| (c.customer_id, c.amount_cents)).collect::<Vec<_>>(), [(acme, 20_000)], "the rent line has no customer");
+
+    // An asset bought for the job is job-costed, not billed at cost: the default leaves it unmarked
+    // (billing would have to credit the asset account, which an invoice can't).
+    let asset = crate::accounts::create_account(
+        &pool,
+        serde_json::from_value(serde_json::json!({ "name": "Shop Equipment", "accountType": "FIXED_ASSET", "accountNumber": "1550" })).unwrap(),
+    )
+    .await
+    .unwrap()
+    .id;
+    let bill: crate::expenses::BillInput = serde_json::from_value(serde_json::json!({ "vendorName": "Harbor Hardware", "billNumber": "B-1",
+        "billDate": "2026-05-03", "dueDate": "2026-05-20", "memo": null, "totalCents": 90_000,
+        "lines": [{ "accountId": asset, "amountCents": 90_000, "memo": "Table saw", "customerId": acme }] }))
+    .unwrap();
+    crate::expenses::post_vendor_bill(&pool, bill).await.unwrap();
+    assert_eq!(list_unbilled(&pool, None).await.unwrap().len(), 1, "the asset line is not billable by default");
+    assert_eq!(not_offered(&pool, acme).await.unwrap().unmarked_count, 1);
 }

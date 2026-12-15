@@ -131,7 +131,9 @@ export default function SplitGrid({ rows, setRows, accounts, filter, categoryLab
     update(key, { customerId: kind === 'c' ? Number(id) : null, vendorId: kind === 'v' ? Number(id) : null });
   };
   const prefs = useLedgerQuery(api.getPreferences).data;
-  const billableByDefault = prefs?.expenses_billable_default === 'true';
+  // The default ticks Bill? only on an expense account's line, as the ledger does (`expenses::is_billable`).
+  const billableOn = prefs?.expenses_billable_default === 'true';
+  const billableByDefault = (accountId) => billableOn && accounts.find((a) => a.id === accountId)?.classification === 'EXPENSE';
   // Tracked products can be bought on a line: the line then posts to the item's inventory account.
   const withStock = withPricing && stockItems.length > 0;
   const pickItem = (key, productId) => {
@@ -230,7 +232,7 @@ export default function SplitGrid({ rows, setRows, accounts, filter, categoryLab
               <input
                 type="checkbox"
                 className="accent-qb-green"
-                checked={row.billable ?? billableByDefault}
+                checked={row.billable ?? billableByDefault(row.accountId)}
                 onChange={(e) => update(row.key, { billable: e.target.checked })}
                 aria-label={`Billable ${i + 1}`}
                 title="Invoice this cost to the customer from Sales › Bill Costs"

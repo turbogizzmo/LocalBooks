@@ -117,7 +117,7 @@ export default function RegisterEntry({ account, accounts, heads, onRecorded }) 
       return;
     }
     const lines = split
-      ? split.lines.map((l) => ({ accountId: l.accountId, amountCents: l.amountCents, memo: l.memo, classId: l.classId, customerId: isDeposit ? null : l.customerId }))
+      ? split.lines.map((l) => ({ accountId: l.accountId, amountCents: l.amountCents, memo: l.memo, classId: l.classId, customerId: isDeposit ? null : l.customerId, billable: isDeposit ? null : l.billable }))
       : [{ accountId: otherId, amountCents, memo: null, classId: null }];
     setBusy(true);
     try {

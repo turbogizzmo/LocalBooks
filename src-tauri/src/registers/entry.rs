@@ -44,6 +44,10 @@ pub struct RegisterSplit {
     /// The customer or job a payment or charge is for (job costing); a deposit's name is its payee.
     #[serde(default)]
     pub customer_id: Option<i64>,
+    /// The Bill? box of a payment's or charge's split line: the cost is invoiced to its customer
+    /// (`billable_costs`). Left out, it follows Preferences › Time & Expenses, as on the forms.
+    #[serde(default)]
+    pub billable: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -255,7 +259,7 @@ pub async fn post_register_entry(pool: &SqlitePool, input: RegisterEntryInput) -
                 memo: l.memo.clone(),
                 class_id: l.class_id,
                 customer_id: l.customer_id,
-                billable: None,
+                billable: l.billable,
             })
             .collect(),
         currency: None,
