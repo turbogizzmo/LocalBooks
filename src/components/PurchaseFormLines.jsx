@@ -48,7 +48,9 @@ export default function PurchaseFormLines({ rows, setRows, laid, lines, accounts
   const customers = useLedgerQuery(api.listCustomers).data ?? [];
   const withJobs = customers.length > 0 || rows.some((r) => r.customerId);
   const prefs = useLedgerQuery(api.getPreferences).data;
-  const billableByDefault = prefs?.expenses_billable_default === 'true';
+  // The default ticks Bill? only on an expense account's charge, as the ledger does (`expenses::is_billable`).
+  const billableOn = prefs?.expenses_billable_default === 'true';
+  const billableByDefault = (accountId) => billableOn && accounts.find((a) => a.id === accountId)?.classification === 'EXPENSE';
   const update = (key, change) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...change } : r)));
   // The first split line without a discount or charge after it, for a new row.
   const free = lines.findIndex((_, i) => !rows.some((r) => Number(r.afterLine) === i + 1));
@@ -135,7 +137,7 @@ export default function PurchaseFormLines({ rows, setRows, laid, lines, accounts
                         <input
                           type="checkbox"
                           className="accent-qb-green"
-                          checked={r.billable ?? billableByDefault}
+                          checked={r.billable ?? billableByDefault(r.accountId)}
                           onChange={(e) => update(r.key, { billable: e.target.checked })}
                           aria-label="Billable"
                           title="Invoice this charge to the customer from Sales › Bill Costs"

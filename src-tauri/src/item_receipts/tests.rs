@@ -384,7 +384,9 @@ async fn a_po_line_s_job_carries_through_the_receipt_to_the_bill() {
     let bill = bill_for(&s, &receipt, &[10_000, 2_000]).await.unwrap();
     let billed: Vec<(Option<i64>, bool)> =
         sqlx::query_as("SELECT customer_id, is_billable FROM bill_lines WHERE bill_id = ?1 ORDER BY line_number").bind(bill).fetch_all(&s.pool).await.unwrap();
-    assert_eq!(billed, vec![(Some(job), true), (None, false)], "the job's line is billable by the company's preference; a line for no one never is");
+    // The job follows the line to the bill. Stock bought for a job is job-costed, not billed at
+    // cost: the preference marks expense lines only (`expenses::is_billable`).
+    assert_eq!(billed, vec![(Some(job), false), (None, false)], "a stock line is not marked billable; a line for no one never is");
 }
 
 #[tokio::test]

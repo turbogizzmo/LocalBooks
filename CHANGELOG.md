@@ -11,8 +11,9 @@ becomes its release notes on GitHub and in the app's update window (see
   programs do; untick it on a cost you won't charge on. Before, **Bill?** started unticked, so a
   cost given a customer didn't show up to invoice. This applies to new costs in every company
   that hasn't set **Mark all expenses as billable** in **Preferences › Time & Expenses**; turn it
-  off there if you assign costs to jobs without billing them.
-
+  off there if you assign costs to jobs without billing them. Stock items and assets bought for a
+  job are not ticked for you, including on a bill entered for received items; tick **Bill?** on
+  the bill yourself to charge one on.
 - **Correct an invoice number after it is recorded.** Open the invoice, type the right number in
   **Invoice #** and save. The box used to be locked once an invoice was saved. A number another
   invoice uses is refused, as on a new invoice; payments and credits stay applied.

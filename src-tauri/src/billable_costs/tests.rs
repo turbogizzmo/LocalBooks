@@ -620,4 +620,21 @@ async fn a_cost_for_a_customer_is_billable_by_default() {
     crate::expenses::post_expense(&pool, check(checking, supplies, rent, acme, None)).await.unwrap();
     let unbilled = list_unbilled(&pool, None).await.unwrap();
     assert_eq!(unbilled.iter().map(|c| (c.customer_id, c.amount_cents)).collect::<Vec<_>>(), [(acme, 20_000)], "the rent line has no customer");
+
+    // An asset bought for the job is job-costed, not billed at cost: the default leaves it unmarked
+    // (billing would have to credit the asset account, which an invoice can't).
+    let asset = crate::accounts::create_account(
+        &pool,
+        serde_json::from_value(serde_json::json!({ "name": "Shop Equipment", "accountType": "FIXED_ASSET", "accountNumber": "1550" })).unwrap(),
+    )
+    .await
+    .unwrap()
+    .id;
+    let bill: crate::expenses::BillInput = serde_json::from_value(serde_json::json!({ "vendorName": "Harbor Hardware", "billNumber": "B-1",
+        "billDate": "2026-05-03", "dueDate": "2026-05-20", "memo": null, "totalCents": 90_000,
+        "lines": [{ "accountId": asset, "amountCents": 90_000, "memo": "Table saw", "customerId": acme }] }))
+    .unwrap();
+    crate::expenses::post_vendor_bill(&pool, bill).await.unwrap();
+    assert_eq!(list_unbilled(&pool, None).await.unwrap().len(), 1, "the asset line is not billable by default");
+    assert_eq!(not_offered(&pool, acme).await.unwrap().unmarked_count, 1);
 }
