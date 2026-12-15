@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { check } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import Notice from './Notice.jsx';
 import { api, errorText } from '../lib/api.js';
 import { askConfirm } from '../lib/dialogs.jsx';
+import { FIRST_CHECK_MS, RECHECK_MS, shouldOffer } from '../lib/updateCheck.js';
 
 const RELEASES_URL = 'https://github.com/turbogizzmo/LocalBooks/releases';
 const AUTO_KEY = 'localbooks.autoUpdateCheck';
@@ -74,24 +75,32 @@ export function InstallButton({ update, onError }) {
   );
 }
 
-/** Shown above every screen when a newer version is available (checked shortly after launch). */
+/**
+ * Shown above every screen when a newer version is available. Checked shortly after launch and
+ * again every few hours, so a copy left open for days still hears about a release.
+ */
 export function UpdateBanner() {
   const [update, setUpdate] = useState(null);
   const [error, setError] = useState(null);
+  // The version answered "Later": not offered again until the app restarts.
+  const later = useRef(null);
 
   useEffect(() => {
     if (!autoCheckEnabled()) return undefined;
     let stale = false;
     // Off the startup path; a failed check (offline) stays silent here and shows in Settings.
-    const t = setTimeout(() => {
+    const look = () => {
       check().then(
-        (u) => !stale && u && setUpdate(u),
+        (u) => !stale && shouldOffer(u, later.current) && setUpdate(u),
         () => {},
       );
-    }, 4000);
+    };
+    const first = setTimeout(look, FIRST_CHECK_MS);
+    const again = setInterval(look, RECHECK_MS);
     return () => {
       stale = true;
-      clearTimeout(t);
+      clearTimeout(first);
+      clearInterval(again);
     };
   }, []);
 
@@ -104,7 +113,11 @@ export function UpdateBanner() {
         </span>
         <div className="ml-auto flex gap-2">
           <InstallButton update={update} onError={setError} />
-          <button type="button" className="qb-btn qb-btn-secondary h-row-lg px-3" onClick={() => setUpdate(null)}>
+          <button type="button" className="qb-btn qb-btn-secondary h-row-lg px-3" onClick={() => {
+              later.current = update.version;
+              setUpdate(null);
+            }}
+          >
             Later
           </button>
         </div>

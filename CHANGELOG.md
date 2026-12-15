@@ -6,6 +6,10 @@ becomes its release notes on GitHub and in the app's update window (see
 
 ## [Unreleased]
 
+- **A copy of Tillhouse left open still hears about new versions.** Tillhouse used to look for a
+  newer version only when it started, so if you kept it open for days you were never told. It now
+  looks again every six hours while it is open. **Later** hides the notice until you restart or a
+  newer version comes out.
 - **An AI assistant can answer four more questions.** With **Settings › AI Access (MCP)** turned
   on, a connected assistant can now read what you owe vendors and which bills are late, the
   balance sheet (including your cash position), the transactions of one account for a date range,

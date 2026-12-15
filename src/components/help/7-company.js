@@ -44,7 +44,7 @@ export const screens = {
     guide: 'users-and-passwords',
   },
   'settings/updates': {
-    help: 'The version you are using, whether Tillhouse checks for a newer one when it starts, Check for updates, and going back to the previous version if a new one has a problem.',
+    help: 'The version you are using, whether Tillhouse checks for a newer one when it starts and every few hours while it is open, Check for updates, and going back to the previous version if a new one has a problem.',
     guide: 'troubleshooting',
   },
 };

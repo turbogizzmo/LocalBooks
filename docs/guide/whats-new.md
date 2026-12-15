@@ -1,7 +1,7 @@
 # What's new in Tillhouse
 
 The newest changes first, in plain words, with a link to the steps for each. Tillhouse offers each
-new version when it starts (or check in **Settings › Updates**). The full list, including fixes, is in
+new version when it starts and every few hours while it is open (or check in **Settings › Updates**). The full list, including fixes, is in
 the [release notes](https://github.com/turbogizzmo/LocalBooks/blob/main/CHANGELOG.md).
 
 ## 0.17.2
