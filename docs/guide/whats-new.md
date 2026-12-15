@@ -4,6 +4,14 @@ The newest changes first, in plain words, with a link to the steps for each. Til
 new version when it starts (or check in **Settings › Updates**). The full list, including fixes, is in
 the [release notes](https://github.com/turbogizzmo/LocalBooks/blob/main/CHANGELOG.md).
 
+## 0.17.2
+
+- **Bill a card charge to a customer without the extra tick**: a cost given a **Customer:Job**
+  is billable unless you untick **Bill?**, a charge typed in the card's register keeps its tick,
+  and **Add billable costs…** on the invoice says why a cost isn't listed. [Add billable costs and time](invoices.md#add-billable-costs-and-time)
+- **Correct an invoice number after it is recorded**: open the invoice, change **Invoice #** and
+  save. [Invoice numbers](invoices.md#invoice-numbers)
+
 ## 0.17.1
 
 - **An AI assistant reads your books more accurately**: overdue receivables for a past date show

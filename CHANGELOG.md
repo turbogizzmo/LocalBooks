@@ -6,6 +6,12 @@ becomes its release notes on GitHub and in the app's update window (see
 
 ## [Unreleased]
 
+## [0.17.2]
+
+- **Updates keep arriving after the project moves to its new address.** Tillhouse now also checks
+  for updates at the address the project will have once it is renamed on GitHub, so installed
+  copies go on finding new versions after the move. Nothing changes until then.
+
 - **A cost for a customer is billable unless you say otherwise.** Choosing a **Customer:Job** on a
   check, expense, card charge or bill line now ticks **Bill?** for you, as desktop accounting
   programs do; untick it on a cost you won't charge on. Before, **Bill?** started unticked, so a

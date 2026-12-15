@@ -31,7 +31,7 @@ https://claude.ai/artifact/BHgvY6tz4kUG3QjL3UhBFo (private to the maintainer).
 |---|---|
 | Bundle identifier `com.localbooks.desktop` | Names the data and log folders, the WebView storage, and the Windows install identity. Changing it strands settings and company-file locations. |
 | `.localbooks` extension, `application/x-localbooks`, `com.localbooks.company-file` | Every existing company file and backup. A new extension, if ever, must keep opening these. |
-| Updater endpoint and public key | Points at `turbogizzmo/LocalBooks` releases; installed copies find updates there. |
+| Updater endpoint and public key | Points at `turbogizzmo/LocalBooks` releases; installed copies find updates there. Since 0.17.2 `turbogizzmo/Tillhouse` is a second endpoint (the updater tries the next address when one fails), so the repo can be renamed once testers have that version. |
 | Repo name `turbogizzmo/LocalBooks`, the tester-site URL, `rollback::REPO` and every GitHub link | Renaming the repo is a later step; GitHub redirects the old URLs when it happens. |
 | Rust crate and binary `localbooks`, module names, `localbooks.exe` | Internal. The installer hook below relies on the executable name. |
 | Migrations | Never edited (AGENTS.md rule 9). |
