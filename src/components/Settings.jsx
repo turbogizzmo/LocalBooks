@@ -514,8 +514,8 @@ function LocalAiAccess() {
           </span>
         </div>
         <p className="border-t border-qb-border px-2 py-1 text-xs text-qb-ink-muted">
-          Lets an AI assistant on this computer, such as Claude Code or Claude Desktop, read three summaries: the trial balance, a
-          profit and loss summary, and overdue receivables aging. It cannot post, void or change anything. The server answers only on
+          Lets an AI assistant on this computer, such as Claude Code or Claude Desktop, read your books: the trial balance, profit
+          and loss, the balance sheet, one account’s transactions, and receivables and payables aging. It cannot post, void or change anything. The server answers only on
           this computer (127.0.0.1), refuses requests from web pages, and requires the access token below. Your books never leave this
           computer through Tillhouse, but the assistant you connect may send what it reads to its AI provider.
         </p>

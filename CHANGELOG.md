@@ -6,6 +6,12 @@ becomes its release notes on GitHub and in the app's update window (see
 
 ## [Unreleased]
 
+- **An AI assistant can answer four more questions.** With **Settings › AI Access (MCP)** turned
+  on, a connected assistant can now read what you owe vendors and which bills are late, the
+  balance sheet (including your cash position), the transactions of one account for a date range,
+  and what each customer owes, the one owing most first. As before, it can only read; nothing it
+  does can change your books.
+
 ## [0.17.2]
 
 - **Updates keep arriving after the project moves to its new address.** Tillhouse now also checks
