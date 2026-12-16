@@ -66,8 +66,8 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com"
 # Two-step sign-in with Windows Hello (gap R29, platform_auth.rs): generated bindings
 # (platform_auth/windows_bindings.rs) on windows-core, and the prompt's asynchronous result. The
 # three move together, at the windows-bindgen version that generated the bindings.
-windows-core = "=0.100.0"
-windows-future = "=0.100.0"
+windows-core = "=0.101.0"
+windows-future = "=0.101.0"
 
 # Two-step sign-in with Touch ID (gap R29, platform_auth.rs): the LocalAuthentication framework.
 [target.'cfg(target_os = "macos")'.dependencies]
